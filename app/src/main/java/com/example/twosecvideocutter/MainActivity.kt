@@ -64,7 +64,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(20, 24, 20, 28)
+            setPadding(dp(12), dp(18), dp(12), dp(24))
         }
         scroll.addView(root)
 
@@ -116,7 +116,7 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, pickerRequest)
             }
         }
-        root.addView(choose, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply { topMargin = 18 })
+        root.addView(choose, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(70)).apply { topMargin = dp(16) })
 
         val infoCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -184,13 +184,13 @@ class MainActivity : Activity() {
         resume = makeButton("▶  RESUME", intArrayOf(Color.rgb(65, 126, 225), Color.rgb(64, 88, 190)))
         resume.isClickable = false
         resume.setOnClickListener { resumeCutting() }
-        controlRow.addView(pause, LinearLayout.LayoutParams(0, 58, 1f).apply { marginEnd = 6 })
-        controlRow.addView(resume, LinearLayout.LayoutParams(0, 58, 1f).apply { marginStart = 6 })
+        controlRow.addView(pause, LinearLayout.LayoutParams(0, dp(70), 1f).apply { marginEnd = dp(6) })
+        controlRow.addView(resume, LinearLayout.LayoutParams(0, dp(70), 1f).apply { marginStart = dp(6) })
         stop = makeButton("■  STOP", intArrayOf(Color.rgb(215, 65, 83), Color.rgb(174, 45, 73)))
         stop.isClickable = false
         stop.setOnClickListener { stopCutting() }
-        root.addView(start, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 60).apply { topMargin = 16 })
-        root.addView(controlRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply { topMargin = 10 })
+        root.addView(start, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(78)).apply { topMargin = dp(18) })
+        root.addView(controlRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(70)).apply { topMargin = dp(10) })
         root.addView(stop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply { topMargin = 10 })
         root.addView(TextView(this).apply {
             text = "Videos are re-encoded and may take time. Keep the app open and ensure enough free storage."
@@ -211,21 +211,23 @@ class MainActivity : Activity() {
     private fun makeButton(title: String, colors: IntArray) = Button(this).apply {
         text = title
         isAllCaps = false
-        textSize = 15f
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        textSize = 18f
+        typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
         gravity = Gravity.CENTER
         includeFontPadding = true
-        minHeight = 56
-        minimumHeight = 56
+        minHeight = dp(64)
+        minimumHeight = dp(64)
         minWidth = 0
         minimumWidth = 0
-        setPadding(10, 10, 10, 10)
+        setPadding(dp(12), dp(12), dp(12), dp(12))
         setTextColor(android.content.res.ColorStateList.valueOf(Color.WHITE))
         backgroundTintList = null
         background = rounded(colors, 6)
         elevation = 3f * resources.displayMetrics.density
         alpha = 1f
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
     private fun fullWidth() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
