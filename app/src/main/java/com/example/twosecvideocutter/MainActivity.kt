@@ -48,9 +48,11 @@ class MainActivity : Activity() {
     private lateinit var pause: Button
     private lateinit var resume: Button
     private lateinit var stop: Button
-    private lateinit var trimStart: EditText
-    private lateinit var trimEnd: EditText
+    private lateinit var trimTimeline: TrimRangeView
+    private lateinit var trimSummary: TextView
     private var selectedDurationUs: Long = 0L
+    private var selectedStartMs: Long = 0L
+    private var selectedEndMs: Long = 0L
 
     @Volatile private var paused = false
     @Volatile private var stopped = false
@@ -164,42 +166,30 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 6, 0, 12)
         })
-        val trimRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val startColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) } }
-        startColumn.addView(TextView(this).apply { text = "START TIME"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(65, 80, 115)) })
-        trimStart = EditText(this).apply {
-            setText("00:00:00")
-            hint = "HH:MM:SS"
-            textSize = 17f
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_DATETIME or android.text.InputType.TYPE_DATETIME_VARIATION_TIME
-            setTextColor(Color.rgb(35, 48, 78))
-            background = rounded(intArrayOf(Color.rgb(244, 247, 255), Color.rgb(244, 247, 255)), 8, Color.rgb(205, 215, 237))
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+        trimTimeline = TrimRangeView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)).apply {
+                topMargin = dp(12)
+            }
+            onRangeChanged = { startMs, endMs ->
+                selectedStartMs = startMs
+                selectedEndMs = endMs
+                updateTrimSummary()
+            }
         }
-        startColumn.addView(trimStart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(5) })
-        val endColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) } }
-        endColumn.addView(TextView(this).apply { text = "END TIME"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(65, 80, 115)) })
-        trimEnd = EditText(this).apply {
-            setText("00:00:00")
-            hint = "HH:MM:SS"
-            textSize = 17f
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_DATETIME or android.text.InputType.TYPE_DATETIME_VARIATION_TIME
-            setTextColor(Color.rgb(35, 48, 78))
-            background = rounded(intArrayOf(Color.rgb(244, 247, 255), Color.rgb(244, 247, 255)), 8, Color.rgb(205, 215, 237))
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+        trimCard.addView(trimTimeline)
+        trimSummary = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.rgb(38, 91, 160))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
         }
-        endColumn.addView(trimEnd, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(5) })
-        trimRow.addView(startColumn)
-        trimRow.addView(endColumn)
-        trimCard.addView(trimRow)
+        trimCard.addView(trimSummary)
         trimCard.addView(TextView(this).apply {
-            text = "Format: HH:MM:SS  •  End time must be within the video."
+            text = "Drag the left and right handles to choose the section."
             textSize = 12f
             setTextColor(Color.rgb(112, 121, 145))
             gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 0)
+            setPadding(0, dp(8), 0, 0)
         })
         root.addView(trimCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
 
@@ -262,6 +252,105 @@ class MainActivity : Activity() {
             setPadding(8, 16, 8, 0)
         })
         setContentView(scroll)
+    }
+
+    private fun updateTrimSummary() {
+        val count = if (selectedEndMs > selectedStartMs) ((selectedEndMs - selectedStartMs) / 2_000L) else 0L
+        trimSummary.text = "Start: ${timeText(selectedStartMs / 1000.0)}    End: ${timeText(selectedEndMs / 1000.0)}\\nComplete 2-second clips: $count"
+    }
+
+    private inner class TrimRangeView(context: android.content.Context) : View(context) {
+        private val trackPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(220, 228, 243)
+            strokeWidth = dp(8).toFloat()
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        private val selectedPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(23, 160, 190)
+            strokeWidth = dp(8).toFloat()
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        private val handlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(31, 91, 190)
+            style = android.graphics.Paint.Style.FILL
+        }
+        private val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(73, 88, 120)
+            textSize = dp(11).toFloat()
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        private var durationMs = 0L
+        private var startMs = 0L
+        private var endMs = 0L
+        private var dragging = 0
+        var onRangeChanged: ((Long, Long) -> Unit)? = null
+
+        fun setDuration(duration: Long, start: Long, end: Long) {
+            durationMs = duration.coerceAtLeast(1L)
+            startMs = start.coerceIn(0L, durationMs)
+            endMs = end.coerceIn(startMs, durationMs)
+            invalidate()
+        }
+
+        private fun xFor(value: Long): Float {
+            val left = dp(24).toFloat()
+            val right = width - dp(24).toFloat()
+            return left + (right - left) * (value.toFloat() / durationMs.coerceAtLeast(1L))
+        }
+
+        private fun valueFor(x: Float): Long {
+            val left = dp(24).toFloat()
+            val right = width - dp(24).toFloat()
+            val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
+            return (fraction * durationMs).toLong()
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val y = height / 2f - dp(5)
+            val left = dp(24).toFloat()
+            val right = width - dp(24).toFloat()
+            canvas.drawLine(left, y, right, y, trackPaint)
+            canvas.drawLine(xFor(startMs), y, xFor(endMs), y, selectedPaint)
+            canvas.drawCircle(xFor(startMs), y, dp(11).toFloat(), handlePaint)
+            canvas.drawCircle(xFor(endMs), y, dp(11).toFloat(), handlePaint)
+            canvas.drawText(timeText(startMs / 1000.0), xFor(startMs), height - dp(3).toFloat(), textPaint)
+            canvas.drawText(timeText(endMs / 1000.0), xFor(endMs), height - dp(3).toFloat(), textPaint)
+        }
+
+        override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+            if (durationMs <= 0L) return false
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    val sx = xFor(startMs)
+                    val ex = xFor(endMs)
+                    dragging = if (kotlin.math.abs(event.x - sx) <= kotlin.math.abs(event.x - ex)) 1 else 2
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    updateFromTouch(event.x)
+                    return true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    updateFromTouch(event.x)
+                    return true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    updateFromTouch(event.x)
+                    dragging = 0
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+            }
+            return true
+        }
+
+        private fun updateFromTouch(x: Float) {
+            val value = valueFor(x)
+            val minRange = 2_000L.coerceAtMost(durationMs)
+            if (dragging == 1) startMs = value.coerceIn(0L, (endMs - minRange).coerceAtLeast(0L))
+            if (dragging == 2) endMs = value.coerceIn((startMs + minRange).coerceAtMost(durationMs), durationMs)
+            onRangeChanged?.invoke(startMs, endMs)
+            invalidate()
+        }
     }
 
     private fun rounded(colors: IntArray, radiusDp: Int, strokeColor: Int? = null): GradientDrawable =
@@ -333,6 +422,11 @@ class MainActivity : Activity() {
         val uri = videoUri ?: return
         try {
             val duration = durationUs(uri)
+            selectedDurationUs = duration
+            selectedStartMs = 0L
+            selectedEndMs = duration / 1000L
+            trimTimeline.setDuration(duration / 1000L, selectedStartMs, selectedEndMs)
+            updateTrimSummary()
             val total = (duration / clipDurationUs).toInt()
             details.text = "Video: ${displayName(uri)}\nDuration: ${timeText(duration / 1_000_000.0)}\nClips to create: $total"
             status.text = if (total > 0) "Ready. Tap Start Cutting." else "Video is shorter than 2 seconds."
@@ -344,16 +438,10 @@ class MainActivity : Activity() {
     private fun beginCutting() {
         val uri = videoUri ?: return
         if (running) return
-        val startMs: Long
-        val endMs: Long
-        try {
-            startMs = parseTimeMs(trimStart.text.toString())
-            endMs = parseTimeMs(trimEnd.text.toString())
-            require(startMs >= 0L && endMs > startMs) { "Start time must be before end time." }
-            require(endMs * 1000L <= selectedDurationUs) { "End time is longer than the selected video." }
-            require((endMs - startMs) >= 2_000L) { "Selected range must be at least 2 seconds." }
-        } catch (e: Exception) {
-            status.text = e.message ?: "Enter valid trim times in HH:MM:SS format."
+        val startMs = selectedStartMs
+        val endMs = selectedEndMs
+        if (endMs <= startMs || endMs - startMs < 2_000L) {
+            status.text = "Select a range of at least 2 seconds using the timeline handles."
             return
         }
         paused = false
