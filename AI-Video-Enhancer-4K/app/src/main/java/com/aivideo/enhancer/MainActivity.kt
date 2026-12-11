@@ -119,7 +119,7 @@ private fun EnhancerHome(
     var status by remember { mutableStateOf("") }
     var languageMenu by remember { mutableStateOf(false) }
     val t = strings(language)
-    val resolutions = listOf("720p HD", "1080p Full HD", "2K", "4K")
+    val resolutions = listOf("720p HD", "1080p Full HD")
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -130,7 +130,7 @@ private fun EnhancerHome(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("AI Video Enhancer 4K", style = MaterialTheme.typography.headlineSmall)
+            Text("AI Video Enhancer", style = MaterialTheme.typography.headlineSmall)
             Box {
                 OutlinedButton(onClick = { languageMenu = true }) { Text(t.language) }
                 DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
