@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -55,23 +58,55 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val scroll = ScrollView(this)
+        window.statusBarColor = Color.rgb(20, 38, 92)
+        window.navigationBarColor = Color.rgb(20, 38, 92)
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(244, 247, 255)) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(24, 26, 24, 28)
+            setPadding(20, 24, 20, 28)
         }
         scroll.addView(root)
-        fun label(value: String, size: Float = 16f) = TextView(this).apply {
-            text = value
-            textSize = size
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(0, 9, 0, 9)
+            setPadding(22, 26, 22, 24)
+            background = rounded(intArrayOf(Color.rgb(26, 54, 130), Color.rgb(91, 64, 190)), 26)
         }
-        root.addView(label("2 Sec Video Cutter", 27f))
-        root.addView(label("ভিডিও Re-encode করে প্রতিটি ক্লিপ ২ সেকেন্ডে কাটুন", 15f))
+        val logo = TextView(this).apply {
+            text = "2s"
+            textSize = 34f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = rounded(intArrayOf(Color.rgb(22, 190, 205), Color.rgb(71, 112, 245)), 22)
+            layoutParams = LinearLayout.LayoutParams(88, 76).apply { bottomMargin = 12 }
+        }
+        header.addView(logo)
+        header.addView(TextView(this).apply {
+            text = "2 Sec Video Cutter"
+            textSize = 26f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+        })
+        header.addView(TextView(this).apply {
+            text = "প্রতিটি ক্লিপ ঠিক ২ সেকেন্ডে কাটুন"
+            textSize = 15f
+            setTextColor(Color.rgb(226, 233, 255))
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 0)
+        })
+        root.addView(header, fullWidth())
+
         choose = Button(this).apply {
-            text = "ভিডিও নির্বাচন করুন"
+            text = "▶  ভিডিও নির্বাচন করুন"
+            isAllCaps = false
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            background = rounded(intArrayOf(Color.rgb(17, 158, 184), Color.rgb(20, 119, 190)), 16)
+            setPadding(12, 8, 12, 8)
             setOnClickListener {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -81,42 +116,100 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, pickerRequest)
             }
         }
-        root.addView(choose, fullWidth())
-        details = label("এখনো কোনো ভিডিও নির্বাচন করা হয়নি।")
-        root.addView(details)
-        root.addView(label("প্রতি ক্লিপ: ২.০০ সেকেন্ড (শেষের অসম্পূর্ণ অংশ বাদ)", 17f))
+        root.addView(choose, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply { topMargin = 18 })
+
+        val infoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 14, 18, 14)
+            background = rounded(intArrayOf(Color.WHITE, Color.WHITE), 18, Color.rgb(222, 229, 245))
+        }
+        details = TextView(this).apply {
+            text = "এখনো কোনো ভিডিও নির্বাচন করা হয়নি।"
+            textSize = 15f
+            setTextColor(Color.rgb(44, 55, 82))
+            gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 10)
+        }
+        infoCard.addView(details)
+        infoCard.addView(TextView(this).apply {
+            text = "⏱  প্রতি ক্লিপ: ২.০০ সেকেন্ড\nশেষের অসম্পূর্ণ অংশ বাদ যাবে"
+            textSize = 15f
+            setTextColor(Color.rgb(38, 91, 160))
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 8, 0, 4)
+        })
+        root.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 })
+
+        val progressCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 14, 16, 14)
+            background = rounded(intArrayOf(Color.WHITE, Color.WHITE), 18, Color.rgb(222, 229, 245))
+        }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(22, 166, 190))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(226, 233, 246))
             visibility = View.GONE
         }
-        root.addView(progress, fullWidth())
-        progressLabel = label("0% • 0 / 0 ক্লিপ", 14f)
-        root.addView(progressLabel)
-        status = label("ভিডিও নির্বাচন করে কাটিং শুরু করুন।", 15f)
-        root.addView(status)
-        start = Button(this).apply {
-            text = "ক্লিপ কাটা শুরু করুন"
-            isEnabled = false
-            setOnClickListener { beginCutting() }
+        progressCard.addView(progress, fullWidth())
+        progressLabel = TextView(this).apply {
+            text = "0%  •  0 / 0 ক্লিপ"
+            textSize = 14f
+            setTextColor(Color.rgb(68, 80, 111))
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 4)
         }
-        pause = Button(this).apply {
-            text = "Pause"
-            isEnabled = false
-            setOnClickListener { pauseCutting() }
+        progressCard.addView(progressLabel)
+        status = TextView(this).apply {
+            text = "ভিডিও নির্বাচন করে কাটিং শুরু করুন।"
+            textSize = 14f
+            setTextColor(Color.rgb(75, 87, 117))
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 2)
         }
-        resume = Button(this).apply {
-            text = "Resume"
-            isEnabled = false
-            setOnClickListener { resumeCutting() }
+        progressCard.addView(status)
+        root.addView(progressCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 })
+
+        start = makeButton("✂  ক্লিপ কাটা শুরু করুন", intArrayOf(Color.rgb(38, 166, 112), Color.rgb(18, 139, 103)))
+        start.isEnabled = false
+        start.setOnClickListener { beginCutting() }
+        pause = makeButton("Ⅱ  Pause", intArrayOf(Color.rgb(238, 164, 48), Color.rgb(221, 130, 35)))
+        pause.isEnabled = false
+        pause.setOnClickListener { pauseCutting() }
+        resume = makeButton("▶  Resume", intArrayOf(Color.rgb(69, 123, 220), Color.rgb(66, 91, 190)))
+        resume.isEnabled = false
+        resume.setOnClickListener { resumeCutting() }
+        stop = makeButton("■  Stop", intArrayOf(Color.rgb(220, 75, 87), Color.rgb(181, 54, 80)))
+        stop.isEnabled = false
+        stop.setOnClickListener { stopCutting() }
+        listOf(start, pause, resume, stop).forEachIndexed { index, button ->
+            root.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 54).apply { topMargin = if (index == 0) 16 else 9 })
         }
-        stop = Button(this).apply {
-            text = "Stop"
-            isEnabled = false
-            setOnClickListener { stopCutting() }
-        }
-        listOf(start, pause, resume, stop).forEach { root.addView(it, fullWidth()) }
-        root.addView(label("Re-encode হওয়ায় আগের চেয়ে বেশি সময় লাগতে পারে। কাজ চলার সময় অ্যাপ খোলা রাখুন এবং পর্যাপ্ত স্টোরেজ রাখুন।", 13f))
+        root.addView(TextView(this).apply {
+            text = "ভিডিও Re-encode হবে, তাই সময় লাগতে পারে। কাজ চলার সময় অ্যাপ খোলা রাখুন এবং পর্যাপ্ত স্টোরেজ রাখুন।"
+            textSize = 12f
+            setTextColor(Color.rgb(112, 121, 145))
+            gravity = Gravity.CENTER
+            setPadding(8, 16, 8, 0)
+        })
         setContentView(scroll)
+    }
+
+    private fun rounded(colors: IntArray, radiusDp: Int, strokeColor: Int? = null): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
+            cornerRadius = radiusDp * resources.displayMetrics.density
+            if (strokeColor != null) setStroke((1 * resources.displayMetrics.density).toInt(), strokeColor)
+        }
+
+    private fun makeButton(title: String, colors: IntArray) = Button(this).apply {
+        text = title
+        isAllCaps = false
+        textSize = 16f
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        background = rounded(colors, 16)
+        setPadding(12, 8, 12, 8)
     }
 
     private fun fullWidth() = LinearLayout.LayoutParams(
