@@ -235,24 +235,39 @@ class MainActivity : Activity() {
                     .build()
             )
             .build()
-        val transformer = Transformer.Builder(this)
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    latch.countDown()
-                }
-                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    exportError = exportException
-                    latch.countDown()
-                }
-            })
-            .build()
+        val startedLatch = CountDownLatch(1)
+        val transformerRef = java.util.concurrent.atomic.AtomicReference<Transformer?>(null)
+        var startError: Exception? = null
         try {
-            transformer.start(mediaItem, temp.absolutePath)
+            // Media3 Transformer must be created and controlled on the app (main) thread.
+            runOnUiThread {
+                try {
+                    val transformer = Transformer.Builder(this)
+                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                        .addListener(object : Transformer.Listener {
+                            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                latch.countDown()
+                            }
+                            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                                exportError = exportException
+                                latch.countDown()
+                            }
+                        })
+                        .build()
+                    transformerRef.set(transformer)
+                    transformer.start(mediaItem, temp.absolutePath)
+                } catch (e: Exception) {
+                    startError = e
+                } finally {
+                    startedLatch.countDown()
+                }
+            }
+            check(startedLatch.await(30, TimeUnit.SECONDS)) { "Transformer শুরু হতে সময় শেষ হয়েছে" }
+            startError?.let { throw it }
             while (!latch.await(500, TimeUnit.MILLISECONDS)) {
                 if (stopped) {
-                    transformer.cancel()
+                    runOnUiThread { transformerRef.get()?.cancel() }
                 }
             }
             exportError?.let { throw IllegalStateException("ক্লিপ $number তৈরি হয়নি: ${it.message}", it) }
