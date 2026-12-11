@@ -23,6 +23,8 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import androidx.media3.common.MimeTypes
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.ExportException
@@ -49,6 +51,8 @@ class MainActivity : Activity() {
     private lateinit var resume: Button
     private lateinit var stop: Button
     private lateinit var trimTimeline: TrimRangeView
+    private lateinit var previewPlayerView: PlayerView
+    private var previewPlayer: ExoPlayer? = null
     private lateinit var trimSummary: TextView
     private var selectedDurationUs: Long = 0L
     private var selectedStartMs: Long = 0L
@@ -146,6 +150,28 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 4)
         })
         root.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 })
+        val previewCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 12, 12, 12)
+            background = rounded(intArrayOf(Color.WHITE, Color.WHITE), 18, Color.rgb(222, 229, 245))
+        }
+        previewCard.addView(TextView(this).apply {
+            text = "▶  VIDEO PREVIEW"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(35, 63, 119))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(10))
+        })
+        previewPlayerView = PlayerView(this).apply {
+            useController = true
+            controllerAutoShow = true
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(230))
+        }
+        previewCard.addView(previewPlayerView)
+        root.addView(previewCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        previewPlayer = ExoPlayer.Builder(this).build().also { previewPlayerView.player = it }
 
         val trimCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -394,6 +420,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) { }
         videoUri = uri
         baseName = displayName(uri).substringBeforeLast('.', "video").ifBlank { "video" }
+        previewPlayer?.apply { setMediaItem(MediaItem.fromUri(uri)); prepare(); pause(); seekTo(0) }
         updateVideoInfo()
         start.isClickable = true
     }
@@ -657,6 +684,9 @@ class MainActivity : Activity() {
             pauseLock.notifyAll()
         }
         worker.shutdownNow()
+        previewPlayerView.player = null
+        previewPlayer?.release()
+        previewPlayer = null
         super.onDestroy()
     }
 }
