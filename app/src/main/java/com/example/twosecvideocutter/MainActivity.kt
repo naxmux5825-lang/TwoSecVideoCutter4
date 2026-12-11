@@ -344,6 +344,18 @@ class MainActivity : Activity() {
     private fun beginCutting() {
         val uri = videoUri ?: return
         if (running) return
+        val startMs: Long
+        val endMs: Long
+        try {
+            startMs = parseTimeMs(trimStart.text.toString())
+            endMs = parseTimeMs(trimEnd.text.toString())
+            require(startMs >= 0L && endMs > startMs) { "Start time must be before end time." }
+            require(endMs * 1000L <= selectedDurationUs) { "End time is longer than the selected video." }
+            require((endMs - startMs) >= 2_000L) { "Selected range must be at least 2 seconds." }
+        } catch (e: Exception) {
+            status.text = e.message ?: "Enter valid trim times in HH:MM:SS format."
+            return
+        }
         paused = false
         stopped = false
         running = true
@@ -358,11 +370,6 @@ class MainActivity : Activity() {
             var made = 0
             var total = 0
             try {
-                val duration = durationUs(uri)
-                val startMs = parseTimeMs(trimStart.text.toString())
-                val endMs = parseTimeMs(trimEnd.text.toString())
-                check(startMs >= 0L && endMs > startMs) { "Enter a valid trim range (start must be before end)." }
-                check(endMs * 1000L <= duration) { "End time is longer than the selected video." }
                 total = ((endMs - startMs) / 2_000L).toInt()
                 check(total > 0) { "Selected range must be at least 2 seconds." }
                 for (index in 0 until total) {
