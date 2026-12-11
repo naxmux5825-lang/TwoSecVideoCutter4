@@ -67,6 +67,9 @@ jobs:
           cd "$RUNNER_TEMP/video2x-android/scripts"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_ROOT"
           export JOBS=2
+          # Fetch dependencies first, then initialize libplacebo submodules (including fast_float).
+          ./fetch_sources.sh
+          git -C "$RUNNER_TEMP/video2x-android/scripts/work/libplacebo" submodule update --init --recursive --depth 1
           ./build_all.sh
 
       - name: Package AI models and native libraries
