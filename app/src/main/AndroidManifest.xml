@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
         android:allowBackup="false"
+        android:icon="@drawable/app_logo"
+        android:roundIcon="@drawable/app_logo"
         android:label="2 Sec Video Cutter"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
