@@ -70,6 +70,17 @@ jobs:
           # Fetch dependencies first, then initialize libplacebo submodules (including fast_float).
           ./fetch_sources.sh
           git -C "$RUNNER_TEMP/video2x-android/scripts/work/libplacebo" submodule update --init --recursive --depth 1
+          # NDK r27's bundled Vulkan headers may omit this standardized extension-name macro.
+          # Supply the official extension string so FFmpeg's Vulkan optional-extension table compiles.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("work/ffmpeg/libavutil/hwcontext_vulkan.c")
+          s = p.read_text()
+          marker = '#ifndef VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME\\n#define VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME "VK_KHR_portability_subset"\\n#endif\\n'
+          if "VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME" not in s.split("static const", 1)[0]:
+              s = marker + s
+              p.write_text(s)
+          PY
           ./build_all.sh
 
       - name: Package AI models and native libraries
