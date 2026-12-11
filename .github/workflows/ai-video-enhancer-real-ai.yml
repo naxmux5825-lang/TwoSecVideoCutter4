@@ -1,0 +1,105 @@
+name: Build AI Video Enhancer 4K (Real AI)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "AI-Video-Enhancer-4K/**"
+      - ".github/workflows/ai-video-enhancer-real-ai.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-real-ai-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Free runner disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          large-packages: true
+          android: false
+          haskell: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Checkout this app repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+
+      - name: Install Android NDK and CMake
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "ndk;27.1.12297006" "cmake;3.22.1"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config yasm nasm git curl python3-pip glslang-tools libvulkan-dev
+          python3 -m pip install --user --break-system-packages meson ninja
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch pinned Android AI engine source
+        run: |
+          git clone https://github.com/peanutandwine/video2x-android.git "$RUNNER_TEMP/video2x-android"
+          cd "$RUNNER_TEMP/video2x-android"
+          git checkout 3226b39902914002aeba3ea050cab0e4a8b3d8a0
+          git submodule update --init --recursive --depth 1
+
+      - name: Build FFmpeg, NCNN/Vulkan and Video2X native engine
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/video2x-android/scripts"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_ROOT"
+          export JOBS=2
+          ./build_all.sh
+
+      - name: Package AI models and native libraries
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/video2x-android"
+          mkdir -p app/src/main/assets/models
+          cp -r scripts/dist/arm64-v8a/res/. app/src/main/assets/models/
+          ./scripts/prepare_jni_libs.sh
+          sed -i 's#<string name="app_name">Video2X</string>#<string name="app_name">AI Video Enhancer 4K</string>#' app/src/main/res/values/strings.xml
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build installable APK
+        run: |
+          cd "$RUNNER_TEMP/video2x-android"
+          gradle :app:assembleRelease --no-daemon
+
+      - name: Upload AI APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Video-Enhancer-4K-Real-AI-APK
+          path: "$RUNNER_TEMP/video2x-android/app/build/outputs/apk/release/*.apk"
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload complete AGPL source and notices
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Video-Enhancer-4K-AGPL-source
+          path: "$RUNNER_TEMP/video2x-android"
+          if-no-files-found: error
+          retention-days: 14
