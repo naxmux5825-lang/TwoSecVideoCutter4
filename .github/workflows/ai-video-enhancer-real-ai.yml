@@ -92,7 +92,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AI-Video-Enhancer-4K-Real-AI-APK
-          path: "$RUNNER_TEMP/video2x-android/app/build/outputs/apk/release/*.apk"
+          path: ${{ runner.temp }}/video2x-android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -100,6 +100,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AI-Video-Enhancer-4K-AGPL-source
-          path: "$RUNNER_TEMP/video2x-android"
+          path: ${{ runner.temp }}/video2x-android
           if-no-files-found: error
           retention-days: 14
