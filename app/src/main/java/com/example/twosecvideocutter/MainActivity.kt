@@ -3,10 +3,8 @@ package com.example.twosecvideocutter
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
-import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,16 +18,23 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import java.nio.ByteBuffer
-import java.util.ArrayDeque
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
     private val pickerRequest = 41
     private val worker = Executors.newSingleThreadExecutor()
-
     private lateinit var status: TextView
     private lateinit var details: TextView
     private lateinit var progress: ProgressBar
@@ -46,7 +51,6 @@ class MainActivity : Activity() {
     private val pauseLock = Object()
     private var videoUri: Uri? = null
     @Volatile private var baseName = "video"
-
     private val clipDurationUs = 2_000_000L
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,17 +62,14 @@ class MainActivity : Activity() {
             setPadding(24, 26, 24, 28)
         }
         scroll.addView(root)
-
         fun label(value: String, size: Float = 16f) = TextView(this).apply {
             text = value
             textSize = size
             gravity = Gravity.CENTER
             setPadding(0, 9, 0, 9)
         }
-
         root.addView(label("2 Sec Video Cutter", 27f))
-        root.addView(label("৩–৪ ঘণ্টার ভিডিওও ২ সেকেন্ডের ক্লিপে ভাগ করুন", 15f))
-
+        root.addView(label("ভিডিও Re-encode করে প্রতিটি ক্লিপ ২ সেকেন্ডে কাটুন", 15f))
         choose = Button(this).apply {
             text = "ভিডিও নির্বাচন করুন"
             setOnClickListener {
@@ -83,19 +84,16 @@ class MainActivity : Activity() {
         root.addView(choose, fullWidth())
         details = label("এখনো কোনো ভিডিও নির্বাচন করা হয়নি।")
         root.addView(details)
-        root.addView(label("প্রতি ক্লিপের দৈর্ঘ্য: ২ সেকেন্ড", 18f))
-        root.addView(label("ভিডিওর দৈর্ঘ্য অনুযায়ী ক্লিপের সংখ্যা নিজে হিসাব হবে।", 13f))
-
+        root.addView(label("প্রতি ক্লিপ: ২.০০ সেকেন্ড (শেষের অসম্পূর্ণ অংশ বাদ)", 17f))
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
         }
         root.addView(progress, fullWidth())
-        progressLabel = label("0%  •  0 / 0 ক্লিপ", 14f)
+        progressLabel = label("0% • 0 / 0 ক্লিপ", 14f)
         root.addView(progressLabel)
         status = label("ভিডিও নির্বাচন করে কাটিং শুরু করুন।", 15f)
         root.addView(status)
-
         start = Button(this).apply {
             text = "ক্লিপ কাটা শুরু করুন"
             isEnabled = false
@@ -117,13 +115,12 @@ class MainActivity : Activity() {
             setOnClickListener { stopCutting() }
         }
         listOf(start, pause, resume, stop).forEach { root.addView(it, fullWidth()) }
-        root.addView(label("গুরুত্বপূর্ণ: কাজ চলার সময় অ্যাপটি খোলা রাখুন। ফোনের স্টোরেজে পর্যাপ্ত জায়গা থাকতে হবে।", 13f))
+        root.addView(label("Re-encode হওয়ায় আগের চেয়ে বেশি সময় লাগতে পারে। কাজ চলার সময় অ্যাপ খোলা রাখুন এবং পর্যাপ্ত স্টোরেজ রাখুন।", 13f))
         setContentView(scroll)
     }
 
     private fun fullWidth() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
     )
 
     @Deprecated("Kept for compatibility with the document picker")
@@ -164,15 +161,11 @@ class MainActivity : Activity() {
         val uri = videoUri ?: return
         try {
             val duration = durationUs(uri)
-            if (duration <= 0L) {
-                status.text = "ভিডিওর দৈর্ঘ্য পড়া যায়নি। অন্য ভিডিও নির্বাচন করুন।"
-                return
-            }
             val total = (duration / clipDurationUs).toInt()
-            details.text = "ভিডিও: ${displayName(uri)}\nদৈর্ঘ্য: ${timeText(duration / 1_000_000.0)}\nতৈরি হবে: $total টি ২-সেকেন্ড ক্লিপ"
-            status.text = "প্রস্তুত। শুরু করলে প্রথম কয়েকটি ক্লিপের পর আনুমানিক সময় দেখাবে।"
-        } catch (error: Exception) {
-            status.text = "ভিডিও পড়তে সমস্যা হয়েছে: ${error.message ?: "অজানা সমস্যা"}"
+            details.text = "ভিডিও: ${displayName(uri)}\nদৈর্ঘ্য: ${timeText(duration / 1_000_000.0)}\nতৈরি হবে: $total টি ক্লিপ"
+            status.text = if (total > 0) "প্রস্তুত। শুরু করতে চাপুন।" else "ভিডিওটি ২ সেকেন্ডের চেয়ে ছোট।"
+        } catch (e: Exception) {
+            status.text = "ভিডিও পড়তে সমস্যা: ${e.message}"
         }
     }
 
@@ -186,65 +179,101 @@ class MainActivity : Activity() {
         setBusy(true)
         progress.visibility = View.VISIBLE
         progress.progress = 0
-        progressLabel.text = "0%  •  0 ক্লিপ"
-        status.text = "ভিডিও বিশ্লেষণ করা হচ্ছে…"
-
+        progressLabel.text = "0% • 0 ক্লিপ"
+        status.text = "ভিডিও প্রসেস শুরু হচ্ছে…"
         worker.execute {
             val startedAt = System.currentTimeMillis()
-            val recentClipTimes = ArrayDeque<Long>()
             var made = 0
             var total = 0
             try {
                 val duration = durationUs(uri)
                 total = (duration / clipDurationUs).toInt()
-                check(total > 0) { "ভিডিওর দৈর্ঘ্য পাওয়া যায়নি" }
-
+                check(total > 0) { "ভিডিওটি ২ সেকেন্ডের চেয়ে ছোট" }
                 for (index in 0 until total) {
                     waitWhilePaused()
                     if (stopped) break
-                    val clipStartedAt = System.currentTimeMillis()
-                    val from = index * clipDurationUs
-                    val to = minOf(from + clipDurationUs, duration)
-                    val completed = exportClip(uri, from, to, index + 1)
-                    if (!completed) break
+                    val fromMs = index * 2_000L
+                    val toMs = fromMs + 2_000L
+                    exportExactClip(uri, fromMs, toMs, index + 1)
                     made++
-                    val clipMillis = (System.currentTimeMillis() - clipStartedAt).coerceAtLeast(1L)
-                    recentClipTimes.addLast(clipMillis)
-                    while (recentClipTimes.size > 8) recentClipTimes.removeFirst()
-
-                    val percent = (made * 100.0 / total).roundToInt().coerceIn(0, 100)
-                    val elapsed = System.currentTimeMillis() - startedAt
-                    val averageRecent = recentClipTimes.average()
-                    val remainingMillis = averageRecent * (total - made)
-                    val overallAverage = if (made > 0) elapsed.toDouble() / made else 0.0
-                    val eta = if (made >= 1) remainingMillis else overallAverage * (total - made)
-
+                    val percent = (made * 100.0 / total).roundToInt()
+                    val elapsed = (System.currentTimeMillis() - startedAt) / 1000.0
                     runOnUiThread {
                         progress.progress = percent
-                        progressLabel.text = "$percent%  •  $made / $total ক্লিপ"
-                        val etaText = if (made > 0) timeText(eta / 1000.0) else "হিসাব হচ্ছে…"
-                        status.text = "তৈরি হয়েছে: $made টি\nবাকি: ${total - made} টি\nএখন পর্যন্ত সময়: ${timeText(elapsed / 1000.0)}\nআনুমানিক বাকি সময়: $etaText\n(ফোনের গতির কারণে সময় পরিবর্তিত হতে পারে)"
+                        progressLabel.text = "$percent% • $made / $total ক্লিপ"
+                        status.text = "তৈরি হয়েছে: $made টি\nবাকি: ${total - made} টি\nসময়: ${timeText(elapsed)}"
                     }
                 }
-
                 runOnUiThread {
-                    when {
-                        stopped -> status.text = "Stop করা হয়েছে। $made টি সম্পূর্ণ ক্লিপ সেভ হয়েছে।"
-                        made == total -> {
-                            progress.progress = 100
-                            progressLabel.text = "100%  •  $made / $total ক্লিপ"
-                            status.text = "সম্পন্ন! $made টি ক্লিপ Movies/2SecVideoCutter ফোল্ডারে সেভ হয়েছে।\nমোট সময়: ${timeText((System.currentTimeMillis() - startedAt) / 1000.0)}"
-                        }
-                        else -> status.text = "কাজ থেমেছে। $made টি সম্পূর্ণ ক্লিপ সেভ হয়েছে।"
+                    status.text = when {
+                        stopped -> "থামানো হয়েছে। $made টি ক্লিপ সেভ হয়েছে।"
+                        made == total -> "সম্পন্ন! $made টি ক্লিপ Movies/2SecVideoCutter ফোল্ডারে সেভ হয়েছে।"
+                        else -> "কাজ শেষ হয়নি। $made টি ক্লিপ সেভ হয়েছে।"
                     }
                     finishJob()
                 }
-            } catch (error: Exception) {
+            } catch (e: Exception) {
                 runOnUiThread {
-                    status.text = "সমস্যা: ${error.message ?: "ভিডিও প্রসেস করা যায়নি"}\nআগে তৈরি হওয়া সম্পূর্ণ ক্লিপগুলো সেভ থাকবে।"
+                    status.text = "সমস্যা: ${e.message ?: "ভিডিও প্রসেস করা যায়নি"}"
                     finishJob()
                 }
             }
+        }
+    }
+
+    private fun exportExactClip(uri: Uri, fromMs: Long, toMs: Long, number: Int) {
+        val temp = File.createTempFile("clip_${number}_", ".mp4", cacheDir)
+        temp.delete()
+        val latch = CountDownLatch(1)
+        var exportError: ExportException? = null
+        val mediaItem = MediaItem.Builder()
+            .setUri(uri)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(fromMs)
+                    .setEndPositionMs(toMs)
+                    .build()
+            )
+            .build()
+        val transformer = Transformer.Builder(this)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    latch.countDown()
+                }
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    exportError = exportException
+                    latch.countDown()
+                }
+            })
+            .build()
+        try {
+            transformer.start(mediaItem, temp.absolutePath)
+            while (!latch.await(500, TimeUnit.MILLISECONDS)) {
+                if (stopped) {
+                    transformer.cancel()
+                }
+            }
+            exportError?.let { throw IllegalStateException("ক্লিপ $number তৈরি হয়নি: ${it.message}", it) }
+            check(temp.exists() && temp.length() > 0L) { "ক্লিপ $number-এর আউটপুট পাওয়া যায়নি" }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "${baseName}_${number.toString().padStart(5, '0')}.mp4")
+                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/2SecVideoCutter")
+            }
+            val outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("ফোনে আউটপুট ফাইল তৈরি করা যায়নি")
+            try {
+                contentResolver.openOutputStream(outputUri, "w")!!.use { out ->
+                    FileInputStream(temp).use { input -> input.copyTo(out) }
+                }
+            } catch (e: Exception) {
+                contentResolver.delete(outputUri, null, null)
+                throw e
+            }
+        } finally {
+            temp.delete()
         }
     }
 
@@ -259,11 +288,10 @@ class MainActivity : Activity() {
         paused = true
         pause.isEnabled = false
         resume.isEnabled = true
-        status.text = "Pause করা হয়েছে। Resume চাপলে আবার চলবে।"
+        status.text = "বর্তমান ক্লিপ শেষ হলে Pause হবে।"
     }
 
     private fun resumeCutting() {
-        if (!running) return
         synchronized(pauseLock) {
             paused = false
             pauseLock.notifyAll()
@@ -273,14 +301,13 @@ class MainActivity : Activity() {
     }
 
     private fun stopCutting() {
-        if (!running) return
         stopped = true
         synchronized(pauseLock) {
             paused = false
             pauseLock.notifyAll()
         }
         stop.isEnabled = false
-        status.text = "Stop করা হচ্ছে… অসম্পূর্ণ ক্লিপ বাদ দিয়ে থামবে।"
+        status.text = "বর্তমান ক্লিপ শেষ হলে কাজ থামবে…"
     }
 
     private fun setBusy(busy: Boolean) {
@@ -296,90 +323,6 @@ class MainActivity : Activity() {
         paused = false
         setBusy(false)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
-    /** Returns false when the user stops; incomplete output is deleted. */
-    private fun exportClip(uri: Uri, fromUs: Long, toUs: Long, number: Int): Boolean {
-        val extractor = MediaExtractor()
-        var outputUri: Uri? = null
-        var pfd: android.os.ParcelFileDescriptor? = null
-        var muxer: MediaMuxer? = null
-        var muxerStarted = false
-        var cancelled = false
-        try {
-            extractor.setDataSource(this, uri, null)
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "${baseName}_${number.toString().padStart(5, '0')}.mp4")
-                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-                if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/2SecVideoCutter")
-            }
-            outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("আউটপুট ফাইল তৈরি করা যায়নি")
-            pfd = contentResolver.openFileDescriptor(outputUri, "w") ?: error("আউটপুট ফাইল খোলা যায়নি")
-            muxer = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-
-            val trackMap = mutableMapOf<Int, Int>()
-            var orientationHint: Int? = null
-            for (track in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(track)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
-                if (mime.startsWith("video/")) {
-                    if (format.containsKey(MediaFormat.KEY_ROTATION)) {
-                        orientationHint = try { format.getInteger(MediaFormat.KEY_ROTATION) } catch (_: Exception) { null }
-                    }
-                }
-                if (mime.startsWith("video/") || mime.startsWith("audio/")) {
-                    trackMap[track] = muxer.addTrack(format)
-                    extractor.selectTrack(track)
-                }
-            }
-            orientationHint?.let { muxer.setOrientationHint(it) }
-            check(trackMap.isNotEmpty()) { "ভিডিও/অডিও ট্র্যাক পাওয়া যায়নি" }
-            muxer.start()
-            muxerStarted = true
-
-            // Seeking to the previous sync frame avoids starting a compressed video stream mid-GOP.
-            extractor.seekTo(fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            val firstPtsByTrack = mutableMapOf<Int, Long>()
-            val buffer = ByteBuffer.allocate(16 * 1024 * 1024)
-            val info = MediaCodec.BufferInfo()
-
-            while (true) {
-                waitWhilePaused()
-                if (stopped) {
-                    cancelled = true
-                    break
-                }
-                val track = extractor.sampleTrackIndex
-                if (track < 0) break
-                val pts = extractor.sampleTime
-                if (pts >= toUs) break
-                if (trackMap.containsKey(track)) {
-                    buffer.clear()
-                    val size = extractor.readSampleData(buffer, 0)
-                    if (size < 0) break
-                    val firstPts = firstPtsByTrack.getOrPut(track) { pts }
-                    info.set(0, size, max(0L, pts - firstPts), extractor.sampleFlags)
-                    muxer.writeSampleData(trackMap[track]!!, buffer, info)
-                }
-                if (!extractor.advance()) break
-            }
-            muxer.stop()
-            muxerStarted = false
-            if (cancelled) {
-                outputUri?.let { contentResolver.delete(it, null, null) }
-                return false
-            }
-            return true
-        } catch (error: Exception) {
-            outputUri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) { } }
-            throw error
-        } finally {
-            if (muxerStarted) try { muxer?.stop() } catch (_: Exception) { }
-            try { muxer?.release() } catch (_: Exception) { }
-            try { pfd?.close() } catch (_: Exception) { }
-            extractor.release()
-        }
     }
 
     private fun timeText(seconds: Double): String {
