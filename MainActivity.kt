@@ -12,6 +12,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
+import android.view.MotionEvent
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -39,6 +42,10 @@ class MainActivity : Activity() {
     private lateinit var pause: Button
     private lateinit var resume: Button
     private lateinit var stop: Button
+    private lateinit var timeline: RangeTimelineView
+    private lateinit var rangeLabel: TextView
+    private var selectedStartMs = 0L
+    private var selectedEndMs = 0L
 
     @Volatile private var paused = false
     @Volatile private var stopped = false
@@ -83,6 +90,13 @@ class MainActivity : Activity() {
         root.addView(choose, fullWidth())
         details = label("এখনো কোনো ভিডিও নির্বাচন করা হয়নি।")
         root.addView(details)
+        root.addView(label("TRIM VIDEO RANGE", 17f))
+        root.addView(label("নিচের দুইটি হ্যান্ডেল টেনে কাটার শুরু ও শেষ ঠিক করুন।", 13f))
+        rangeLabel = label("Start: 00:00  |  End: 00:00  |  Clips: 0", 14f)
+        root.addView(rangeLabel)
+        timeline = RangeTimelineView(this) { a, b -> selectedStartMs = a; selectedEndMs = b; updateRangeLabel() }
+        timeline.isEnabled = false
+        root.addView(timeline, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (76 * resources.displayMetrics.density).roundToInt()))
         root.addView(label("প্রতি ক্লিপের দৈর্ঘ্য: ২ সেকেন্ড", 18f))
         root.addView(label("ভিডিওর দৈর্ঘ্য অনুযায়ী ক্লিপের সংখ্যা নিজে হিসাব হবে।", 13f))
 
@@ -168,17 +182,31 @@ class MainActivity : Activity() {
                 status.text = "ভিডিওর দৈর্ঘ্য পড়া যায়নি। অন্য ভিডিও নির্বাচন করুন।"
                 return
             }
-            val total = ((duration + clipDurationUs - 1) / clipDurationUs).toInt()
-            details.text = "ভিডিও: ${displayName(uri)}\nদৈর্ঘ্য: ${timeText(duration / 1_000_000.0)}\nতৈরি হবে: $total টি ২-সেকেন্ড ক্লিপ"
+            selectedStartMs = 0L
+            selectedEndMs = duration / 1000L
+            timeline.setDuration(selectedEndMs)
+            timeline.setRange(selectedStartMs, selectedEndMs)
+            timeline.isEnabled = true
+            updateRangeLabel()
+            details.text = "ভিডিও: ${displayName(uri)}\nদৈর্ঘ্য: ${timeText(duration / 1_000_000.0)}"
             status.text = "প্রস্তুত। শুরু করলে প্রথম কয়েকটি ক্লিপের পর আনুমানিক সময় দেখাবে।"
         } catch (error: Exception) {
             status.text = "ভিডিও পড়তে সমস্যা হয়েছে: ${error.message ?: "অজানা সমস্যা"}"
         }
     }
 
+    private fun updateRangeLabel() {
+        val clips = ((selectedEndMs - selectedStartMs).coerceAtLeast(0L) / 2000L).toInt()
+        rangeLabel.text = "Start: ${timeText(selectedStartMs / 1000.0)}  |  End: ${timeText(selectedEndMs / 1000.0)}  |  Clips: $clips"
+    }
+
     private fun beginCutting() {
         val uri = videoUri ?: return
         if (running) return
+        val trimStartUs = selectedStartMs * 1000L
+        val trimEndUs = selectedEndMs * 1000L
+        val clipCount = ((trimEndUs - trimStartUs) / clipDurationUs).toInt()
+        if (clipCount < 1) { status.text = "কমপক্ষে ২ সেকেন্ডের অংশ নির্বাচন করুন।"; return }
         paused = false
         stopped = false
         running = true
@@ -196,15 +224,15 @@ class MainActivity : Activity() {
             var total = 0
             try {
                 val duration = durationUs(uri)
-                total = ((duration + clipDurationUs - 1) / clipDurationUs).toInt()
-                check(total > 0) { "ভিডিওর দৈর্ঘ্য পাওয়া যায়নি" }
+                total = clipCount
+                check(trimEndUs <= duration && total > 0) { "নির্বাচিত ভিডিও অংশটি সঠিক নয়" }
 
                 for (index in 0 until total) {
                     waitWhilePaused()
                     if (stopped) break
                     val clipStartedAt = System.currentTimeMillis()
-                    val from = index * clipDurationUs
-                    val to = minOf(from + clipDurationUs, duration)
+                    val from = trimStartUs + index * clipDurationUs
+                    val to = from + clipDurationUs
                     val completed = exportClip(uri, from, to, index + 1)
                     if (!completed) break
                     made++
@@ -400,4 +428,22 @@ class MainActivity : Activity() {
         worker.shutdownNow()
         super.onDestroy()
     }
+}
+
+
+private class RangeTimelineView(context: android.content.Context, val changed: (Long, Long) -> Unit) : View(context) {
+ private val d = resources.displayMetrics.density
+ private val track = Paint(3).apply { color = 0xFFB8C0CC.toInt(); strokeWidth = 6f*d; strokeCap = Paint.Cap.ROUND }
+ private val chosen = Paint(3).apply { color = 0xFF1976D2.toInt(); strokeWidth = 8f*d; strokeCap = Paint.Cap.ROUND }
+ private val handle = Paint(3).apply { color = 0xFF0D47A1.toInt() }
+ private var duration = 0L; private var from = 0L; private var to = 0L; private var active = 0
+ private val inset = 18f*d; private val minRange = 2000L
+ fun setDuration(v: Long) { duration=v.coerceAtLeast(minRange); from=0; to=duration; invalidate() }
+ fun setRange(a: Long,b: Long) { from=a.coerceIn(0,duration); to=b.coerceIn(from,duration); invalidate() }
+ private fun x(t: Long): Float = inset+(width-2*inset).coerceAtLeast(1f)*t.toFloat()/duration.coerceAtLeast(1).toFloat()
+ private fun t(px: Float): Long = (((px-inset).coerceIn(0f,(width-2*inset).coerceAtLeast(1f))/(width-2*inset).coerceAtLeast(1f))*duration).toLong()
+ override fun onDraw(c: Canvas) { super.onDraw(c); val y=height/2f; c.drawLine(inset,y,width-inset,y,track); c.drawLine(x(from),y,x(to),y,chosen); c.drawCircle(x(from),y,11f*d,handle); c.drawCircle(x(to),y,11f*d,handle) }
+ override fun onTouchEvent(e: MotionEvent): Boolean { if (!isEnabled || duration<=0) return false; when(e.actionMasked) { MotionEvent.ACTION_DOWN -> { active=if(kotlin.math.abs(e.x-x(from))<=kotlin.math.abs(e.x-x(to))) 1 else 2; parent?.requestDisallowInterceptTouchEvent(true); move(e.x); return true }; MotionEvent.ACTION_MOVE -> { move(e.x); return true }; MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { move(e.x); parent?.requestDisallowInterceptTouchEvent(false); performClick(); return true } }; return true }
+ private fun move(px: Float) { val v=t(px); if(active==1) from=v.coerceAtMost((to-minRange).coerceAtLeast(0)); if(active==2) to=v.coerceAtLeast((from+minRange).coerceAtMost(duration)); invalidate(); changed(from,to) }
+ override fun performClick(): Boolean { super.performClick(); return true }
 }
