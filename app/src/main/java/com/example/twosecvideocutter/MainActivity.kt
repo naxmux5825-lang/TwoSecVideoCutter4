@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -47,6 +48,9 @@ class MainActivity : Activity() {
     private lateinit var pause: Button
     private lateinit var resume: Button
     private lateinit var stop: Button
+    private lateinit var trimStart: EditText
+    private lateinit var trimEnd: EditText
+    private var selectedDurationUs: Long = 0L
 
     @Volatile private var paused = false
     @Volatile private var stopped = false
@@ -140,6 +144,64 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 4)
         })
         root.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 })
+
+        val trimCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 14, 16, 14)
+            background = rounded(intArrayOf(Color.WHITE, Color.WHITE), 18, Color.rgb(222, 229, 245))
+        }
+        trimCard.addView(TextView(this).apply {
+            text = "✂  TRIM VIDEO RANGE"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(35, 63, 119))
+            gravity = Gravity.CENTER
+        })
+        trimCard.addView(TextView(this).apply {
+            text = "Choose which part of the video to cut into 2-second clips."
+            textSize = 13f
+            setTextColor(Color.rgb(92, 103, 129))
+            gravity = Gravity.CENTER
+            setPadding(0, 6, 0, 12)
+        })
+        val trimRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val startColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) } }
+        startColumn.addView(TextView(this).apply { text = "START TIME"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(65, 80, 115)) })
+        trimStart = EditText(this).apply {
+            setText("00:00:00")
+            hint = "HH:MM:SS"
+            textSize = 17f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_DATETIME or android.text.InputType.TYPE_DATETIME_VARIATION_TIME
+            setTextColor(Color.rgb(35, 48, 78))
+            background = rounded(intArrayOf(Color.rgb(244, 247, 255), Color.rgb(244, 247, 255)), 8, Color.rgb(205, 215, 237))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        startColumn.addView(trimStart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(5) })
+        val endColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) } }
+        endColumn.addView(TextView(this).apply { text = "END TIME"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(65, 80, 115)) })
+        trimEnd = EditText(this).apply {
+            setText("00:00:00")
+            hint = "HH:MM:SS"
+            textSize = 17f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_DATETIME or android.text.InputType.TYPE_DATETIME_VARIATION_TIME
+            setTextColor(Color.rgb(35, 48, 78))
+            background = rounded(intArrayOf(Color.rgb(244, 247, 255), Color.rgb(244, 247, 255)), 8, Color.rgb(205, 215, 237))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        endColumn.addView(trimEnd, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(5) })
+        trimRow.addView(startColumn)
+        trimRow.addView(endColumn)
+        trimCard.addView(trimRow)
+        trimCard.addView(TextView(this).apply {
+            text = "Format: HH:MM:SS  •  End time must be within the video."
+            textSize = 12f
+            setTextColor(Color.rgb(112, 121, 145))
+            gravity = Gravity.CENTER
+            setPadding(0, 10, 0, 0)
+        })
+        root.addView(trimCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
 
         val progressCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -297,12 +359,16 @@ class MainActivity : Activity() {
             var total = 0
             try {
                 val duration = durationUs(uri)
-                total = (duration / clipDurationUs).toInt()
-                check(total > 0) { "Video is shorter than 2 seconds" }
+                val startMs = parseTimeMs(trimStart.text.toString())
+                val endMs = parseTimeMs(trimEnd.text.toString())
+                check(startMs >= 0L && endMs > startMs) { "Enter a valid trim range (start must be before end)." }
+                check(endMs * 1000L <= duration) { "End time is longer than the selected video." }
+                total = ((endMs - startMs) / 2_000L).toInt()
+                check(total > 0) { "Selected range must be at least 2 seconds." }
                 for (index in 0 until total) {
                     waitWhilePaused()
                     if (stopped) break
-                    val fromMs = index * 2_000L
+                    val fromMs = startMs + index * 2_000L
                     val toMs = fromMs + 2_000L
                     exportExactClip(uri, fromMs, toMs, index + 1)
                     made++
@@ -467,6 +533,17 @@ class MainActivity : Activity() {
         paused = false
         setBusy(false)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+
+    private fun parseTimeMs(value: String): Long {
+        val parts = value.trim().split(":")
+        require(parts.size == 3) { "Use HH:MM:SS format for trim times." }
+        val hours = parts[0].toLongOrNull() ?: error("Invalid start/end time.")
+        val minutes = parts[1].toLongOrNull() ?: error("Invalid start/end time.")
+        val seconds = parts[2].toLongOrNull() ?: error("Invalid start/end time.")
+        require(hours >= 0 && minutes in 0..59 && seconds in 0..59) { "Invalid time. Use HH:MM:SS." }
+        return (hours * 3600L + minutes * 60L + seconds) * 1000L
     }
 
     private fun timeText(seconds: Double): String {
