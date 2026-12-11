@@ -172,20 +172,26 @@ class MainActivity : Activity() {
         root.addView(progressCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 })
 
         start = makeButton("✂  ক্লিপ কাটা শুরু করুন", intArrayOf(Color.rgb(38, 166, 112), Color.rgb(18, 139, 103)))
-        start.isEnabled = false
+        start.isClickable = false
         start.setOnClickListener { beginCutting() }
-        pause = makeButton("Ⅱ  Pause", intArrayOf(Color.rgb(238, 164, 48), Color.rgb(221, 130, 35)))
-        pause.isEnabled = false
-        pause.setOnClickListener { pauseCutting() }
-        resume = makeButton("▶  Resume", intArrayOf(Color.rgb(69, 123, 220), Color.rgb(66, 91, 190)))
-        resume.isEnabled = false
-        resume.setOnClickListener { resumeCutting() }
-        stop = makeButton("■  Stop", intArrayOf(Color.rgb(220, 75, 87), Color.rgb(181, 54, 80)))
-        stop.isEnabled = false
-        stop.setOnClickListener { stopCutting() }
-        listOf(start, pause, resume, stop).forEachIndexed { index, button ->
-            root.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 54).apply { topMargin = if (index == 0) 16 else 9 })
+        val controlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
+        pause = makeButton("Ⅱ  বিরতি", intArrayOf(Color.rgb(239, 166, 52), Color.rgb(218, 126, 31)))
+        pause.isClickable = false
+        pause.setOnClickListener { pauseCutting() }
+        resume = makeButton("▶  আবার চালু", intArrayOf(Color.rgb(65, 126, 225), Color.rgb(64, 88, 190)))
+        resume.isClickable = false
+        resume.setOnClickListener { resumeCutting() }
+        controlRow.addView(pause, LinearLayout.LayoutParams(0, 58, 1f).apply { marginEnd = 6 })
+        controlRow.addView(resume, LinearLayout.LayoutParams(0, 58, 1f).apply { marginStart = 6 })
+        stop = makeButton("■  কাজ বন্ধ করুন", intArrayOf(Color.rgb(215, 65, 83), Color.rgb(174, 45, 73)))
+        stop.isClickable = false
+        stop.setOnClickListener { stopCutting() }
+        root.addView(start, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 60).apply { topMargin = 16 })
+        root.addView(controlRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply { topMargin = 10 })
+        root.addView(stop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply { topMargin = 10 })
         root.addView(TextView(this).apply {
             text = "ভিডিও Re-encode হবে, তাই সময় লাগতে পারে। কাজ চলার সময় অ্যাপ খোলা রাখুন এবং পর্যাপ্ত স্টোরেজ রাখুন।"
             textSize = 12f
@@ -205,11 +211,20 @@ class MainActivity : Activity() {
     private fun makeButton(title: String, colors: IntArray) = Button(this).apply {
         text = title
         isAllCaps = false
-        textSize = 16f
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        setTextColor(Color.WHITE)
-        background = rounded(colors, 16)
-        setPadding(12, 8, 12, 8)
+        textSize = 15f
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        includeFontPadding = true
+        minHeight = 56
+        minimumHeight = 56
+        minWidth = 0
+        minimumWidth = 0
+        setPadding(10, 10, 10, 10)
+        setTextColor(android.content.res.ColorStateList.valueOf(Color.WHITE))
+        backgroundTintList = null
+        background = rounded(colors, 17)
+        elevation = 3f * resources.displayMetrics.density
+        alpha = 1f
     }
 
     private fun fullWidth() = LinearLayout.LayoutParams(
@@ -227,7 +242,7 @@ class MainActivity : Activity() {
         videoUri = uri
         baseName = displayName(uri).substringBeforeLast('.', "video").ifBlank { "video" }
         updateVideoInfo()
-        start.isEnabled = true
+        start.isClickable = true
     }
 
     private fun displayName(uri: Uri): String {
@@ -395,7 +410,7 @@ class MainActivity : Activity() {
         if (!running) return
         paused = true
         pause.isEnabled = false
-        resume.isEnabled = true
+        resume.isClickable = true
         status.text = "বর্তমান ক্লিপ শেষ হলে Pause হবে।"
     }
 
@@ -404,7 +419,7 @@ class MainActivity : Activity() {
             paused = false
             pauseLock.notifyAll()
         }
-        pause.isEnabled = true
+        pause.isClickable = true
         resume.isEnabled = false
     }
 
@@ -419,11 +434,13 @@ class MainActivity : Activity() {
     }
 
     private fun setBusy(busy: Boolean) {
-        choose.isEnabled = !busy
-        start.isEnabled = !busy && videoUri != null
-        pause.isEnabled = busy
-        resume.isEnabled = false
-        stop.isEnabled = busy
+        // Keep controls visually enabled so Android does not fade their labels.
+        choose.isClickable = !busy
+        start.isClickable = !busy && videoUri != null
+        pause.isClickable = busy && !paused
+        resume.isClickable = busy && paused
+        stop.isClickable = busy
+        listOf(choose, start, pause, resume, stop).forEach { it.alpha = 1f }
     }
 
     private fun finishJob() {
