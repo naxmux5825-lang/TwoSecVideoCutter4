@@ -3,10 +3,13 @@ package com.example.twosecvideocutter
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
-import android.media.MediaMuxer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -23,7 +26,11 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import java.nio.ByteBuffer
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -55,6 +62,7 @@ class MainActivity : Activity() {
     @Volatile private var baseName = "video"
 
     private val clipDurationUs = 2_000_000L
+    @Volatile private var activeTransformer: Transformer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -162,15 +170,12 @@ class MainActivity : Activity() {
     }
 
     private fun durationUs(uri: Uri): Long {
-        val extractor = MediaExtractor()
+        val retriever = android.media.MediaMetadataRetriever()
         return try {
-            extractor.setDataSource(this, uri, null)
-            (0 until extractor.trackCount).mapNotNull { index ->
-                try { extractor.getTrackFormat(index).getLong(MediaFormat.KEY_DURATION) }
-                catch (_: Exception) { null }
-            }.maxOrNull() ?: 0L
+            retriever.setDataSource(this, uri)
+            (retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000L
         } finally {
-            extractor.release()
+            retriever.release()
         }
     }
 
@@ -287,7 +292,7 @@ class MainActivity : Activity() {
         paused = true
         pause.isEnabled = false
         resume.isEnabled = true
-        status.text = "Pause করা হয়েছে। Resume চাপলে আবার চলবে।"
+        status.text = "Pause অনুরোধ করা হয়েছে। বর্তমান ২-সেকেন্ড ক্লিপ শেষ হলে থামবে; Resume চাপলে চলবে।"
     }
 
     private fun resumeCutting() {
@@ -308,7 +313,7 @@ class MainActivity : Activity() {
             pauseLock.notifyAll()
         }
         stop.isEnabled = false
-        status.text = "Stop করা হচ্ছে… অসম্পূর্ণ ক্লিপ বাদ দিয়ে থামবে।"
+        status.text = "Stop করা হচ্ছে… বর্তমান ক্লিপ বাতিল হবে।"
     }
 
     private fun setBusy(busy: Boolean) {
@@ -326,88 +331,85 @@ class MainActivity : Activity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    /** Returns false when the user stops; incomplete output is deleted. */
+    /** Re-encodes one selected segment through Media3 Transformer. */
     private fun exportClip(uri: Uri, fromUs: Long, toUs: Long, number: Int): Boolean {
-        val extractor = MediaExtractor()
-        var outputUri: Uri? = null
-        var pfd: android.os.ParcelFileDescriptor? = null
-        var muxer: MediaMuxer? = null
-        var muxerStarted = false
-        var cancelled = false
+        if (stopped) return false
+        val tempFile = File(cacheDir, "clip_${number}_${System.nanoTime()}.mp4")
+        val done = CountDownLatch(1)
+        var exportError: Throwable? = null
+
+        val clipping = MediaItem.ClippingConfiguration.Builder()
+            .setStartPositionMs(fromUs / 1000L)
+            .setEndPositionMs(toUs / 1000L)
+            .build()
+        val mediaItem = MediaItem.Builder()
+            .setUri(uri)
+            .setClippingConfiguration(clipping)
+            .build()
+        val editedItem = EditedMediaItem.Builder(mediaItem).build()
+
+        runOnUiThread {
+            try {
+                val transformer = Transformer.Builder(this)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            done.countDown()
+                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            exportError = exportException
+                            done.countDown()
+                        }
+                    })
+                    .build()
+                activeTransformer = transformer
+                transformer.start(editedItem, tempFile.absolutePath)
+            } catch (error: Throwable) {
+                exportError = error
+                done.countDown()
+            }
+        }
+
+        while (!done.await(250, TimeUnit.MILLISECONDS)) {
+            if (stopped) {
+                runOnUiThread { activeTransformer?.cancel() }
+            }
+        }
+        activeTransformer = null
+        if (stopped) {
+            tempFile.delete()
+            return false
+        }
+        exportError?.let {
+            tempFile.delete()
+            throw IllegalStateException("ক্লিপ $number re-encode করা যায়নি: ${it.message}", it)
+        }
+        check(tempFile.exists() && tempFile.length() > 0L) { "ক্লিপ $number আউটপুট তৈরি হয়নি" }
+
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "${baseName}_${number.toString().padStart(5, '0')}.mp4")
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/2SecVideoCutter")
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            ?: run { tempFile.delete(); error("আউটপুট ফাইল তৈরি করা যায়নি") }
         try {
-            extractor.setDataSource(this, uri, null)
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "${baseName}_${number.toString().padStart(5, '0')}.mp4")
-                put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-                if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/2SecVideoCutter")
+            contentResolver.openOutputStream(outputUri, "w")?.use { output ->
+                FileInputStream(tempFile).use { input -> input.copyTo(output) }
+            } ?: error("আউটপুট ফাইল লেখা যায়নি")
+            if (Build.VERSION.SDK_INT >= 29) {
+                val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                contentResolver.update(outputUri, publish, null, null)
             }
-            outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("আউটপুট ফাইল তৈরি করা যায়নি")
-            pfd = contentResolver.openFileDescriptor(outputUri, "w") ?: error("আউটপুট ফাইল খোলা যায়নি")
-            muxer = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-
-            val trackMap = mutableMapOf<Int, Int>()
-            var orientationHint: Int? = null
-            for (track in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(track)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
-                if (mime.startsWith("video/")) {
-                    if (format.containsKey(MediaFormat.KEY_ROTATION)) {
-                        orientationHint = try { format.getInteger(MediaFormat.KEY_ROTATION) } catch (_: Exception) { null }
-                    }
-                }
-                if (mime.startsWith("video/") || mime.startsWith("audio/")) {
-                    trackMap[track] = muxer.addTrack(format)
-                    extractor.selectTrack(track)
-                }
-            }
-            orientationHint?.let { muxer.setOrientationHint(it) }
-            check(trackMap.isNotEmpty()) { "ভিডিও/অডিও ট্র্যাক পাওয়া যায়নি" }
-            muxer.start()
-            muxerStarted = true
-
-            // Seeking to the previous sync frame avoids starting a compressed video stream mid-GOP.
-            extractor.seekTo(fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            val firstPtsByTrack = mutableMapOf<Int, Long>()
-            val buffer = ByteBuffer.allocate(16 * 1024 * 1024)
-            val info = MediaCodec.BufferInfo()
-
-            while (true) {
-                waitWhilePaused()
-                if (stopped) {
-                    cancelled = true
-                    break
-                }
-                val track = extractor.sampleTrackIndex
-                if (track < 0) break
-                val pts = extractor.sampleTime
-                if (pts >= toUs) break
-                if (trackMap.containsKey(track)) {
-                    buffer.clear()
-                    val size = extractor.readSampleData(buffer, 0)
-                    if (size < 0) break
-                    val firstPts = firstPtsByTrack.getOrPut(track) { pts }
-                    info.set(0, size, max(0L, pts - firstPts), extractor.sampleFlags)
-                    muxer.writeSampleData(trackMap[track]!!, buffer, info)
-                }
-                if (!extractor.advance()) break
-            }
-            muxer.stop()
-            muxerStarted = false
-            if (cancelled) {
-                outputUri?.let { contentResolver.delete(it, null, null) }
-                return false
-            }
-            return true
         } catch (error: Exception) {
-            outputUri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) { } }
+            contentResolver.delete(outputUri, null, null)
             throw error
         } finally {
-            if (muxerStarted) try { muxer?.stop() } catch (_: Exception) { }
-            try { muxer?.release() } catch (_: Exception) { }
-            try { pfd?.close() } catch (_: Exception) { }
-            extractor.release()
+            tempFile.delete()
         }
+        return true
     }
 
     private fun timeText(seconds: Double): String {
@@ -425,6 +427,7 @@ class MainActivity : Activity() {
             paused = false
             pauseLock.notifyAll()
         }
+        try { activeTransformer?.cancel() } catch (_: Exception) { }
         worker.shutdownNow()
         super.onDestroy()
     }
