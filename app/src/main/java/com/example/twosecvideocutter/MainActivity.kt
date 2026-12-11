@@ -92,7 +92,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         })
         header.addView(TextView(this).apply {
-            text = "প্রতিটি ক্লিপ ঠিক ২ সেকেন্ডে কাটুন"
+            text = "Cut videos into 2-second clips"
             textSize = 15f
             setTextColor(Color.rgb(226, 233, 255))
             gravity = Gravity.CENTER
@@ -101,7 +101,7 @@ class MainActivity : Activity() {
         root.addView(header, fullWidth())
 
         choose = Button(this).apply {
-            text = "▶  ভিডিও নির্বাচন করুন"
+            text = "▶  SELECT VIDEO"
             isAllCaps = false
             textSize = 17f
             setTextColor(Color.WHITE)
@@ -124,7 +124,7 @@ class MainActivity : Activity() {
             background = rounded(intArrayOf(Color.WHITE, Color.WHITE), 18, Color.rgb(222, 229, 245))
         }
         details = TextView(this).apply {
-            text = "এখনো কোনো ভিডিও নির্বাচন করা হয়নি।"
+            text = "No video selected yet."
             textSize = 15f
             setTextColor(Color.rgb(44, 55, 82))
             gravity = Gravity.CENTER
@@ -132,7 +132,7 @@ class MainActivity : Activity() {
         }
         infoCard.addView(details)
         infoCard.addView(TextView(this).apply {
-            text = "⏱  প্রতি ক্লিপ: ২.০০ সেকেন্ড\nশেষের অসম্পূর্ণ অংশ বাদ যাবে"
+            text = "⏱  CLIP LENGTH: 2.00 SECONDS\nIncomplete final segment will be skipped"
             textSize = 15f
             setTextColor(Color.rgb(38, 91, 160))
             gravity = Gravity.CENTER
@@ -154,7 +154,7 @@ class MainActivity : Activity() {
         }
         progressCard.addView(progress, fullWidth())
         progressLabel = TextView(this).apply {
-            text = "0%  •  0 / 0 ক্লিপ"
+            text = "0%  •  0 / 0 CLIPS"
             textSize = 14f
             setTextColor(Color.rgb(68, 80, 111))
             gravity = Gravity.CENTER
@@ -162,7 +162,7 @@ class MainActivity : Activity() {
         }
         progressCard.addView(progressLabel)
         status = TextView(this).apply {
-            text = "ভিডিও নির্বাচন করে কাটিং শুরু করুন।"
+            text = "Select a video to get started."
             textSize = 14f
             setTextColor(Color.rgb(75, 87, 117))
             gravity = Gravity.CENTER
@@ -171,29 +171,29 @@ class MainActivity : Activity() {
         progressCard.addView(status)
         root.addView(progressCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 })
 
-        start = makeButton("✂  ক্লিপ কাটা শুরু করুন", intArrayOf(Color.rgb(38, 166, 112), Color.rgb(18, 139, 103)))
+        start = makeButton("✂  START CUTTING", intArrayOf(Color.rgb(38, 166, 112), Color.rgb(18, 139, 103)))
         start.isClickable = false
         start.setOnClickListener { beginCutting() }
         val controlRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        pause = makeButton("Ⅱ  বিরতি", intArrayOf(Color.rgb(239, 166, 52), Color.rgb(218, 126, 31)))
+        pause = makeButton("Ⅱ  PAUSE", intArrayOf(Color.rgb(239, 166, 52), Color.rgb(218, 126, 31)))
         pause.isClickable = false
         pause.setOnClickListener { pauseCutting() }
-        resume = makeButton("▶  আবার চালু", intArrayOf(Color.rgb(65, 126, 225), Color.rgb(64, 88, 190)))
+        resume = makeButton("▶  RESUME", intArrayOf(Color.rgb(65, 126, 225), Color.rgb(64, 88, 190)))
         resume.isClickable = false
         resume.setOnClickListener { resumeCutting() }
         controlRow.addView(pause, LinearLayout.LayoutParams(0, 58, 1f).apply { marginEnd = 6 })
         controlRow.addView(resume, LinearLayout.LayoutParams(0, 58, 1f).apply { marginStart = 6 })
-        stop = makeButton("■  কাজ বন্ধ করুন", intArrayOf(Color.rgb(215, 65, 83), Color.rgb(174, 45, 73)))
+        stop = makeButton("■  STOP", intArrayOf(Color.rgb(215, 65, 83), Color.rgb(174, 45, 73)))
         stop.isClickable = false
         stop.setOnClickListener { stopCutting() }
         root.addView(start, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 60).apply { topMargin = 16 })
         root.addView(controlRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply { topMargin = 10 })
         root.addView(stop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 58).apply { topMargin = 10 })
         root.addView(TextView(this).apply {
-            text = "ভিডিও Re-encode হবে, তাই সময় লাগতে পারে। কাজ চলার সময় অ্যাপ খোলা রাখুন এবং পর্যাপ্ত স্টোরেজ রাখুন।"
+            text = "Videos are re-encoded and may take time. Keep the app open and ensure enough free storage."
             textSize = 12f
             setTextColor(Color.rgb(112, 121, 145))
             gravity = Gravity.CENTER
@@ -222,7 +222,7 @@ class MainActivity : Activity() {
         setPadding(10, 10, 10, 10)
         setTextColor(android.content.res.ColorStateList.valueOf(Color.WHITE))
         backgroundTintList = null
-        background = rounded(colors, 17)
+        background = rounded(colors, 6)
         elevation = 3f * resources.displayMetrics.density
         alpha = 1f
     }
@@ -270,10 +270,10 @@ class MainActivity : Activity() {
         try {
             val duration = durationUs(uri)
             val total = (duration / clipDurationUs).toInt()
-            details.text = "ভিডিও: ${displayName(uri)}\nদৈর্ঘ্য: ${timeText(duration / 1_000_000.0)}\nতৈরি হবে: $total টি ক্লিপ"
-            status.text = if (total > 0) "প্রস্তুত। শুরু করতে চাপুন।" else "ভিডিওটি ২ সেকেন্ডের চেয়ে ছোট।"
+            details.text = "Video: ${displayName(uri)}\nDuration: ${timeText(duration / 1_000_000.0)}\nClips to create: $total"
+            status.text = if (total > 0) "Ready. Tap Start Cutting." else "Video is shorter than 2 seconds."
         } catch (e: Exception) {
-            status.text = "ভিডিও পড়তে সমস্যা: ${e.message}"
+            status.text = "Unable to read video: ${e.message}"
         }
     }
 
@@ -288,7 +288,7 @@ class MainActivity : Activity() {
         progress.visibility = View.VISIBLE
         progress.progress = 0
         progressLabel.text = "0% • 0 ক্লিপ"
-        status.text = "ভিডিও প্রসেস শুরু হচ্ছে…"
+        status.text = "Preparing video..."
         worker.execute {
             val startedAt = System.currentTimeMillis()
             var made = 0
@@ -296,7 +296,7 @@ class MainActivity : Activity() {
             try {
                 val duration = durationUs(uri)
                 total = (duration / clipDurationUs).toInt()
-                check(total > 0) { "ভিডিওটি ২ সেকেন্ডের চেয়ে ছোট" }
+                check(total > 0) { "Video is shorter than 2 seconds" }
                 for (index in 0 until total) {
                     waitWhilePaused()
                     if (stopped) break
@@ -309,20 +309,20 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         progress.progress = percent
                         progressLabel.text = "$percent% • $made / $total ক্লিপ"
-                        status.text = "তৈরি হয়েছে: $made টি\nবাকি: ${total - made} টি\nসময়: ${timeText(elapsed)}"
+                        status.text = "Created: $made\nRemaining: ${total - made}\nElapsed: ${timeText(elapsed)}"
                     }
                 }
                 runOnUiThread {
                     status.text = when {
-                        stopped -> "থামানো হয়েছে। $made টি ক্লিপ সেভ হয়েছে।"
-                        made == total -> "সম্পন্ন! $made টি ক্লিপ Movies/2SecVideoCutter ফোল্ডারে সেভ হয়েছে।"
-                        else -> "কাজ শেষ হয়নি। $made টি ক্লিপ সেভ হয়েছে।"
+                        stopped -> "Stopped. $made clips saved."
+                        made == total -> "Complete! $made clips saved to Movies/2SecVideoCutter."
+                        else -> "Not completed. $made clips saved."
                     }
                     finishJob()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    status.text = "সমস্যা: ${e.message ?: "ভিডিও প্রসেস করা যায়নি"}"
+                    status.text = "Error: ${e.message ?: "Unable to process video"}"
                     finishJob()
                 }
             }
@@ -378,15 +378,15 @@ class MainActivity : Activity() {
                     runOnUiThread { transformerRef.get()?.cancel() }
                 }
             }
-            exportError?.let { throw IllegalStateException("ক্লিপ $number তৈরি হয়নি: ${it.message}", it) }
-            check(temp.exists() && temp.length() > 0L) { "ক্লিপ $number-এর আউটপুট পাওয়া যায়নি" }
+            exportError?.let { throw IllegalStateException("Clip $number failed: ${it.message}", it) }
+            check(temp.exists() && temp.length() > 0L) { "No output was created for clip $number" }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "${baseName}_${number.toString().padStart(5, '0')}.mp4")
                 put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
                 if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/2SecVideoCutter")
             }
             val outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("ফোনে আউটপুট ফাইল তৈরি করা যায়নি")
+                ?: error("Could not create output file on this device")
             try {
                 contentResolver.openOutputStream(outputUri, "w")!!.use { out ->
                     FileInputStream(temp).use { input -> input.copyTo(out) }
@@ -409,9 +409,10 @@ class MainActivity : Activity() {
     private fun pauseCutting() {
         if (!running) return
         paused = true
-        pause.isEnabled = false
+        pause.isClickable = false
         resume.isClickable = true
-        status.text = "বর্তমান ক্লিপ শেষ হলে Pause হবে।"
+        updateControlColors()
+        status.text = "Pausing after the current clip..."
     }
 
     private fun resumeCutting() {
@@ -420,7 +421,8 @@ class MainActivity : Activity() {
             pauseLock.notifyAll()
         }
         pause.isClickable = true
-        resume.isEnabled = false
+        resume.isClickable = false
+        updateControlColors()
     }
 
     private fun stopCutting() {
@@ -429,18 +431,33 @@ class MainActivity : Activity() {
             paused = false
             pauseLock.notifyAll()
         }
-        stop.isEnabled = false
-        status.text = "বর্তমান ক্লিপ শেষ হলে কাজ থামবে…"
+        stop.isClickable = false
+        status.text = "Stopping after the current clip..."
     }
 
     private fun setBusy(busy: Boolean) {
-        // Keep controls visually enabled so Android does not fade their labels.
         choose.isClickable = !busy
         start.isClickable = !busy && videoUri != null
         pause.isClickable = busy && !paused
         resume.isClickable = busy && paused
         stop.isClickable = busy
-        listOf(choose, start, pause, resume, stop).forEach { it.alpha = 1f }
+        updateControlColors()
+    }
+
+    private fun updateControlColors() {
+        fun paint(button: Button, enabled: Boolean, colors: IntArray) {
+            button.background = rounded(
+                if (enabled) colors else intArrayOf(Color.rgb(174, 181, 196), Color.rgb(145, 153, 170)),
+                6
+            )
+            button.setTextColor(Color.WHITE)
+            button.alpha = 1f
+        }
+        paint(choose, choose.isClickable, intArrayOf(Color.rgb(17, 158, 184), Color.rgb(20, 119, 190)))
+        paint(start, start.isClickable, intArrayOf(Color.rgb(38, 166, 112), Color.rgb(18, 139, 103)))
+        paint(pause, pause.isClickable, intArrayOf(Color.rgb(239, 166, 52), Color.rgb(218, 126, 31)))
+        paint(resume, resume.isClickable, intArrayOf(Color.rgb(65, 126, 225), Color.rgb(64, 88, 190)))
+        paint(stop, stop.isClickable, intArrayOf(Color.rgb(215, 65, 83), Color.rgb(174, 45, 73)))
     }
 
     private fun finishJob() {
