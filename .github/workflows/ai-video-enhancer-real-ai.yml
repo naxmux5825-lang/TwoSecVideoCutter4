@@ -98,6 +98,9 @@ jobs:
       - name: Apply Bengali-English AI enhancer interface
         run: python3 "$GITHUB_WORKSPACE/AI-Video-Enhancer-4K/scripts/apply_upstream_ui.py" "$RUNNER_TEMP/video2x-android"
 
+      - name: Apply device-log-confirmed processing fixes
+        run: python3 "$GITHUB_WORKSPACE/AI-Video-Enhancer-4K/scripts/apply_device_log_fixes.py" "$RUNNER_TEMP/video2x-android"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
