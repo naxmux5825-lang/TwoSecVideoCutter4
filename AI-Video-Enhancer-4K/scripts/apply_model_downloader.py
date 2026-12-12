@@ -133,6 +133,13 @@ path.write_text(source.replace("__MODEL_SHA256__", sha256), encoding="utf-8")
 
 main = root / "app/src/main/java/com/video2x/android/MainActivity.kt"
 text = main.read_text(encoding="utf-8")
+guard = """                    if (!ModelAssets.hasBundledModels(ctx)) {
+                        return@withContext "未在 assets/models 中找到模型；请将模型放入 filesDir/models 后重启"
+                    }
+"""
+if guard not in text:
+    raise SystemExit("Could not find old bundled-model guard")
+text = text.replace(guard, "", 1)
 old = "            ready = true"
 if old not in text:
     raise SystemExit("Could not find model preparation ready flag")
