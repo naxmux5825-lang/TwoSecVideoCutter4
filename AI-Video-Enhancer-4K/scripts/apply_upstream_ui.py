@@ -10,6 +10,7 @@ main.write_text(source.replace(old, "                    EnhancerScreen()", 1), 
 screen = root / "app/src/main/java/com/video2x/android/EnhancerScreen.kt"
 screen.write_text(r'''package com.video2x.android
 import android.media.MediaMetadataRetriever
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,26 +40,26 @@ fun EnhancerScreen(vm: MainViewModel = viewModel()) {
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             selectedUri = uri
-            selectedName = FileBridge.displayName(context, uri) ?: "video"
+            selectedName = FileBridge.displayName(context, uri) ?: "media"
             vm.setInput(uri)
             message = ""
         }
     }
     val title = if (english) "AI Video Enhancer" else "AI ভিডিও এনহ্যান্সার"
-    val choose = if (english) "Choose video" else "ভিডিও নির্বাচন"
-    val enhance = if (english) "Enhance video" else "ভিডিও উন্নত করুন"
+    val choose = if (english) "Choose photo or video" else "ছবি অথবা ভিডিও নির্বাচন"
+    val enhance = if (english) "Enhance photo / video" else "ছবি / ভিডিও HD করুন"
     val wait = if (english) "Preparing AI engine…" else "AI ইঞ্জিন প্রস্তুত হচ্ছে…"
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = { english = !english }) { Text(if (english) "বাংলা" else "English") }
         }
-        Text(if (english) "Video enhancement using the bundled Video2X engine." else "Video2X ইঞ্জিন দিয়ে ভিডিওর মান উন্নত করুন।")
+        Text(if (english) "AI enhancement for photos and videos." else "AI দিয়ে ছবি ও ভিডিওর মান উন্নত করুন।")
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (english) "1. Input video" else "১. ভিডিও নির্বাচন", style = MaterialTheme.typography.titleMedium)
-                Text(selectedName.ifBlank { if (english) "No video selected" else "কোনো ভিডিও নির্বাচন করা হয়নি" })
-                Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text(choose) }
+                Text(if (english) "1. Choose photo or video" else "১. ছবি অথবা ভিডিও নির্বাচন", style = MaterialTheme.typography.titleMedium)
+                Text(selectedName.ifBlank { if (english) "No media selected" else "কোনো ছবি বা ভিডিও নির্বাচন করা হয়নি" })
+                Button(onClick = { picker.launch(arrayOf("video/*", "image/*")) }, modifier = Modifier.fillMaxWidth()) { Text(choose) }
             }
         }
         Card(Modifier.fillMaxWidth()) {
@@ -76,15 +77,26 @@ fun EnhancerScreen(vm: MainViewModel = viewModel()) {
         }
         Button(onClick = {
             val uri = selectedUri
-            if (uri == null) message = if (english) "Choose a video first." else "আগে একটি ভিডিও নির্বাচন করুন।"
+            if (uri == null) message = if (english) "Choose a photo or video first." else "আগে একটি ছবি অথবা ভিডিও নির্বাচন করুন।"
             else if (!vm.ready) message = wait
             else if (!vm.permGranted) message = if (english) "Grant file access first." else "আগে ফাইল অ্যাক্সেস অনুমতি দিন।"
             else try {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(context, uri)
-                val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1920
-                val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1080
-                retriever.release()
+                val rawW: Int
+                val rawH: Int
+                if (vm.isImageInput) {
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, options)
+                    }
+                    rawW = options.outWidth.takeIf { it > 0 } ?: 1920
+                    rawH = options.outHeight.takeIf { it > 0 } ?: 1080
+                } else {
+                    val retriever = MediaMetadataRetriever()
+                    retriever.setDataSource(context, uri)
+                    rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1920
+                    rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1080
+                    retriever.release()
+                }
                 val boundW = if (resolution == 1080) 1920 else 1280
                 val boundH = if (resolution == 1080) 1080 else 720
                 val factor = min(boundW.toFloat() / rawW, boundH.toFloat() / rawH).coerceAtMost(1f)
