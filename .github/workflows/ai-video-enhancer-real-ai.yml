@@ -123,3 +123,5 @@ jobs:
           path: ${{ runner.temp }}/video2x-android
           if-no-files-found: error
           retention-days: 14
+
+# Rebuild after Kotlin output-dimension type fix.
