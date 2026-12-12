@@ -89,8 +89,8 @@ fun EnhancerScreen(vm: MainViewModel = viewModel()) {
                 val boundH = if (resolution == 1080) 1080 else 720
                 val factor = min(boundW.toFloat() / rawW, boundH.toFloat() / rawH).coerceAtMost(1f)
                 vm.algo = Algo.ANIME4K
-                vm.outWidth = ((rawW * factor).toInt() / 2) * 2
-                vm.outHeight = ((rawH * factor).toInt() / 2) * 2
+                vm.outWidth = (((rawW * factor).toInt() / 2) * 2).toString()
+                vm.outHeight = (((rawH * factor).toInt() / 2) * 2).toString()
                 vm.anime4kScale = 1
                 vm.start(vm.outputPathFor(selectedName))
                 message = if (english) "Processing started. Output folder: /storage/emulated/0/Video2x" else "প্রসেসিং শুরু হয়েছে। আউটপুট: /storage/emulated/0/Video2x"
