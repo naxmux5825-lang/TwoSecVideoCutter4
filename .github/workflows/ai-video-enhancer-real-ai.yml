@@ -6,6 +6,10 @@ on:
     paths:
       - "AI-Video-Enhancer-4K/**"
       - ".github/workflows/ai-video-enhancer-real-ai.yml"
+  pull_request:
+    paths:
+      - "AI-Video-Enhancer-4K/**"
+      - ".github/workflows/ai-video-enhancer-real-ai.yml"
 
 permissions:
   contents: read
