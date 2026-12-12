@@ -12,7 +12,7 @@ on:
       - ".github/workflows/ai-video-enhancer-real-ai.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-real-ai-apk:
@@ -90,14 +90,31 @@ jobs:
           PY
           ./build_all.sh
 
-      - name: Package AI models and native libraries
+      - name: Publish first-launch AI model bundle and package native libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           cd "$RUNNER_TEMP/video2x-android"
-          mkdir -p app/src/main/assets/models
-          cp -r scripts/dist/arm64-v8a/res/. app/src/main/assets/models/
+          mkdir -p "$RUNNER_TEMP/model-bundle"
+          cp -r scripts/dist/arm64-v8a/res/. "$RUNNER_TEMP/model-bundle/"
+          (cd "$RUNNER_TEMP/model-bundle" && zip -qr "$RUNNER_TEMP/models.zip" .)
+          MODEL_SHA256="$(sha256sum "$RUNNER_TEMP/models.zip" | cut -d' ' -f1)"
+          if ! gh release view ai-models-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create ai-models-v1 "$RUNNER_TEMP/models.zip" \
+              --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "AI model bundle v1" \
+              --notes "First-launch model bundle for AI Video & Photo Enhancer. Downloaded once and stored offline."
+          else
+            gh release upload ai-models-v1 "$RUNNER_TEMP/models.zip" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+          echo "MODEL_SHA256=$MODEL_SHA256" >> "$GITHUB_ENV"
           ./scripts/prepare_jni_libs.sh
-          sed -i 's#<string name="app_name">Video2X</string>#<string name="app_name">AI Video Enhancer 4K</string>#' app/src/main/res/values/strings.xml
+          sed -i 's#<string name="app_name">Video2X</string>#<string name="app_name">AI Video Enhancer</string>#' app/src/main/res/values/strings.xml
+
+      - name: Apply first-launch model downloader
+        run: python3 "$GITHUB_WORKSPACE/AI-Video-Enhancer-4K/scripts/apply_model_downloader.py" "$RUNNER_TEMP/video2x-android" "$MODEL_SHA256"
 
       - name: Apply Bengali-English AI enhancer interface
         run: python3 "$GITHUB_WORKSPACE/AI-Video-Enhancer-4K/scripts/apply_upstream_ui.py" "$RUNNER_TEMP/video2x-android"
