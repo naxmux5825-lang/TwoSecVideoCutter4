@@ -6,6 +6,7 @@ on:
       - feature/fullscreen-preview-rotation-restore
     paths:
       - "app/**"
+      - "build.gradle"
       - "settings.gradle"
       - "gradle.properties"
       - ".github/workflows/two-sec-cutter-build.yml"
