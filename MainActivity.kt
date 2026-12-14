@@ -12,6 +12,10 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
+import android.view.Window
+import android.widget.VideoView
+import android.widget.FrameLayout
+import android.app.Dialog
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -35,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var progressLabel: TextView
     private lateinit var choose: Button
+    private lateinit var preview: VideoView
     private lateinit var start: Button
     private lateinit var pause: Button
     private lateinit var resume: Button
@@ -51,6 +56,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("video_cutter_state", MODE_PRIVATE)
+        val savedUri = prefs.getString("selected_video_uri", null)
+        if (savedUri != null) {
+            try { videoUri = Uri.parse(savedUri) } catch (_: Exception) { }
+        }
         val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -83,6 +93,13 @@ class MainActivity : Activity() {
         root.addView(choose, fullWidth())
         details = label("এখনো কোনো ভিডিও নির্বাচন করা হয়নি।")
         root.addView(details)
+        preview = VideoView(this).apply {
+            setOnPreparedListener { player -> player.isLooping = true }
+            setOnErrorListener { _, _, _ -> status.text = "এই ভিডিওটি Preview করা যাচ্ছে না।"; true }
+            setOnClickListener { if (videoUri != null) showFullScreenPreview() }
+        }
+        root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (220 * resources.displayMetrics.density).toInt()))
+        root.addView(label("Preview দেখতে ভিডিওতে চাপ দিন।", 12f))
         root.addView(label("প্রতি ক্লিপের দৈর্ঘ্য: ২ সেকেন্ড", 18f))
         root.addView(label("ভিডিওর দৈর্ঘ্য অনুযায়ী ক্লিপের সংখ্যা নিজে হিসাব হবে।", 13f))
 
@@ -119,6 +136,7 @@ class MainActivity : Activity() {
         listOf(start, pause, resume, stop).forEach { root.addView(it, fullWidth()) }
         root.addView(label("গুরুত্বপূর্ণ: কাজ চলার সময় অ্যাপটি খোলা রাখুন। ফোনের স্টোরেজে পর্যাপ্ত জায়গা থাকতে হবে।", 13f))
         setContentView(scroll)
+        videoUri?.let { restoreSelectedVideo(it) }
     }
 
     private fun fullWidth() = LinearLayout.LayoutParams(
@@ -135,9 +153,45 @@ class MainActivity : Activity() {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: Exception) { }
         videoUri = uri
+        getSharedPreferences("video_cutter_state", MODE_PRIVATE).edit().putString("selected_video_uri", uri.toString()).apply()
         baseName = displayName(uri).substringBeforeLast('.', "video").ifBlank { "video" }
         updateVideoInfo()
+        preview.setVideoURI(uri)
+        preview.start()
         start.isEnabled = true
+    }
+
+    private fun restoreSelectedVideo(uri: Uri) {
+        try {
+            contentResolver.openAssetFileDescriptor(uri, "r")?.close()
+            updateVideoInfo()
+            preview.setVideoURI(uri)
+            preview.start()
+            start.isEnabled = true
+        } catch (_: Exception) {
+            getSharedPreferences("video_cutter_state", MODE_PRIVATE).edit().remove("selected_video_uri").apply()
+            videoUri = null
+            details.text = "আগের ভিডিওটি পাওয়া যায়নি। আবার নির্বাচন করুন।"
+        }
+    }
+
+    private fun showFullScreenPreview() {
+        val uri = videoUri ?: return
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val fullVideo = VideoView(this)
+        val close = Button(this).apply {
+            text = "বন্ধ করুন"
+            setOnClickListener { dialog.dismiss() }
+        }
+        val frame = FrameLayout(this)
+        frame.addView(fullVideo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val closeParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+        frame.addView(close, closeParams)
+        dialog.setContentView(frame)
+        fullVideo.setVideoURI(uri)
+        fullVideo.setOnPreparedListener { it.isLooping = true; fullVideo.start() }
+        dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
 
     private fun displayName(uri: Uri): String {
