@@ -2,6 +2,7 @@ package com.smartvision.autoclicker
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup
@@ -10,9 +11,14 @@ import android.widget.*
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("smart_vision", MODE_PRIVATE) }
     private lateinit var target: EditText
-    private lateinit var packageNameField: EditText
+    private lateinit var packagePicker: Spinner
     private lateinit var status: TextView
     private lateinit var mode: RadioGroup
+    private var apps: List<AppChoice> = emptyList()
+
+    data class AppChoice(val label: String, val packageName: String) {
+        override fun toString() = "$label  ($packageName)"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,7 +31,7 @@ class MainActivity : Activity() {
             textSize = 24f
         })
         root.addView(TextView(this).apply {
-            text = "প্রথম ধাপ: স্ক্রিনের অ্যাক্সেসিবল বাটন/লেখার নাম দিয়ে টার্গেট শেখান।"
+            text = "প্রথম ধাপ: অ্যাক্সেসিবল বাটন/লেখার সঠিক নাম সংরক্ষণ করুন।"
             textSize = 15f
             setPadding(0, 12, 0, 12)
         })
@@ -35,13 +41,17 @@ class MainActivity : Activity() {
             setText(prefs.getString("target_text", ""))
         }
         root.addView(target, match())
-        root.addView(TextView(this).apply { text = "Single App Mode-এর জন্য অ্যাপের package name (All Apps হলে ফাঁকা রাখুন)" })
-        packageNameField = EditText(this).apply {
-            hint = "যেমন com.example.app"
-            setSingleLine(true)
-            setText(prefs.getString("target_package", ""))
-        }
-        root.addView(packageNameField, match())
+        root.addView(TextView(this).apply {
+            text = "Single App Mode-এর অ্যাপ নির্বাচন করুন"
+            setPadding(0, 12, 0, 4)
+        })
+        packagePicker = Spinner(this)
+        apps = loadLaunchableApps()
+        packagePicker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, apps)
+        val savedPackage = prefs.getString("target_package", "").orEmpty()
+        val selected = apps.indexOfFirst { it.packageName == savedPackage }
+        if (selected >= 0) packagePicker.setSelection(selected)
+        root.addView(packagePicker, match())
         mode = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
             addView(RadioButton(this@MainActivity).apply { id = 1; text = "All Apps Mode" })
@@ -53,12 +63,12 @@ class MainActivity : Activity() {
             text = "Save Target"
             setOnClickListener {
                 val label = target.text.toString().trim()
-                if (label.isBlank()) { toast("টার্গেটের লেখা লিখুন"); return@setOnClickListener }
+                if (label.isBlank()) { toast("টার্গেটের সঠিক লেখা দিন"); return@setOnClickListener }
                 val single = mode.checkedRadioButtonId == 2
-                val pkg = packageNameField.text.toString().trim()
-                if (single && pkg.isBlank()) { toast("Single App Mode-এর package name দিন"); return@setOnClickListener }
+                val selectedApp = apps.getOrNull(packagePicker.selectedItemPosition)
+                if (single && selectedApp == null) { toast("একটি অ্যাপ নির্বাচন করুন"); return@setOnClickListener }
                 prefs.edit().putString("target_text", label)
-                    .putString("target_package", pkg)
+                    .putString("target_package", selectedApp?.packageName.orEmpty())
                     .putBoolean("single_app", single).apply()
                 toast("টার্গেট সংরক্ষণ হয়েছে")
                 refresh()
@@ -77,12 +87,20 @@ class MainActivity : Activity() {
         status = TextView(this).apply { textSize = 14f; setPadding(0, 18, 0, 0) }
         root.addView(status)
         root.addView(TextView(this).apply {
-            text = "নিরাপত্তা: কেবল সংরক্ষিত লেখা হুবহু মিলে গেলে ক্লিক হবে। ভুল হলে Stop চাপুন। Android-এর অনুমতি ও ব্যাকগ্রাউন্ড সীমাবদ্ধতা প্রযোজ্য।"
+            text = "নিরাপত্তা: একই লেখা একাধিক বাটনে থাকলে অ্যাপটি কোনোটি ক্লিক করবে না। অনুমতি ও Android-এর ব্যাকগ্রাউন্ড সীমাবদ্ধতা প্রযোজ্য।"
             textSize = 13f
             setPadding(0, 18, 0, 0)
         })
         setContentView(ScrollView(this).apply { addView(root) })
         refresh()
+    }
+
+    private fun loadLaunchableApps(): List<AppChoice> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            .map { AppChoice(it.loadLabel(packageManager).toString(), it.activityInfo.packageName) }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
     }
 
     private fun setRunning(running: Boolean, paused: Boolean) {
@@ -94,7 +112,8 @@ class MainActivity : Activity() {
         val running = prefs.getBoolean("running", false)
         val paused = prefs.getBoolean("paused", false)
         status.text = "অবস্থা: " + when { running -> "চালু"; paused -> "Pause"; else -> "বন্ধ" } +
-            "\nসংরক্ষিত টার্গেট: " + (prefs.getString("target_text", "").takeUnless { it.isNullOrBlank() } ?: "নেই")
+            "\nসংরক্ষিত টার্গেট: " + (prefs.getString("target_text", "").takeUnless { it.isNullOrBlank() } ?: "নেই") +
+            "\nমোড: " + if (prefs.getBoolean("single_app", false)) "Single App" else "All Apps"
     }
 
     private fun controlButton(label: String, action: () -> Unit) = Button(this).apply { text = label; setOnClickListener { action() } }
