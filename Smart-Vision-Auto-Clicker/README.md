@@ -1,22 +1,22 @@
 # Smart Vision Auto Clicker
 
-Android project with a conservative first-stage accessibility-label click matcher.
+Android app prototype with conservative accessibility-label matching.
 
-## Current first-stage features
-- Save one exact UI label as the target.
-- All Apps Mode or Single App Mode (package name required for the latter).
+## Implemented
+- Save one exact UI label locally.
+- Choose All Apps Mode or select an installed launcher app for Single App Mode.
 - Start, Pause, Resume, and Stop controls.
-- Target settings persist locally on the device.
-- Clicks are attempted only when an accessibility node's text or content description exactly matches the saved label and a clickable enabled ancestor exists.
-- A 1.2-second click throttle and a 500-node scan cap reduce repeated actions.
+- Only exact text/content-description matches are considered.
+- If two or more matching labels are visible, the service refuses to click.
+- A 1.2-second click throttle and 500-node scan cap limit repeated actions.
 
-## Not implemented yet
-- Pixel/image template recognition.
-- User-taught visual region or point tracking when a target moves.
-- Automatic app picker and screenshot-based visual matching.
+## Still not implemented
+- C: user-taught screen coordinate/region selection and tracking.
+- B: screenshot/pixel/image template recognition, including targets that move.
+- Visual confidence scoring, automatic template capture, and device-level testing.
 
-## Safety and platform limits
-Android requires the user to explicitly enable the Accessibility service. Some apps do not expose their controls to Accessibility, and secure windows may hide content. Android may stop background services. Exact label matching can still click an unintended control if different screens use the same label; test carefully and stop automation before sensitive actions. No app can guarantee zero false positives or uninterrupted operation forever.
+## Platform limits and safe use
+The user must explicitly enable the Accessibility service. Some apps do not expose controls to Accessibility; secure windows may hide content; Android may stop background services. A unique exact label can still identify the wrong control on a different screen, so test only in a safe app and stop automation before sensitive actions. No app can guarantee zero false positives or uninterrupted operation forever.
 
 ## Build
 Use JDK 17 and Android Gradle Plugin 8.7.3. From this directory run:
