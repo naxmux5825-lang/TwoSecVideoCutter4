@@ -218,7 +218,7 @@ class VisionClickService : AccessibilityService() {
         }
     }
 
-    /** Search with sparse RGB samples; reject weak or ambiguous matches. */
+    /** Search with sparse RGB samples; compare the best location with the best separate location. */
     private fun findVisualMatch(screen: Bitmap, template: Bitmap): Pair<Float, Float>? {
         val size = 24
         val sample = Bitmap.createScaledBitmap(template, size, size, true)
@@ -226,10 +226,7 @@ class VisionClickService : AccessibilityService() {
             val maxX = screen.width - template.width
             val maxY = screen.height - template.height
             if (maxX <= 0 || maxY <= 0) return null
-            var best = Double.MAX_VALUE
-            var second = Double.MAX_VALUE
-            var bestX = -1
-            var bestY = -1
+            val candidates = ArrayList<Triple<Double, Int, Int>>()
             val step = 6
             for (y in 0..maxY step step) {
                 for (x in 0..maxX step step) {
@@ -243,15 +240,18 @@ class VisionClickService : AccessibilityService() {
                         }
                     }
                     val score = error.toDouble() / (12 * 12 * 3 * 255)
-                    if (score < best) {
-                        second = best; best = score; bestX = x; bestY = y
-                    } else if (abs(x - bestX) > template.width / 2 || abs(y - bestY) > template.height / 2) {
-                        if (score < second) second = score
-                    }
+                    candidates.add(Triple(score, x, y))
                 }
             }
-            if (bestX < 0 || best > 0.075 || second - best < 0.012) return null
-            return Pair(bestX + template.width / 2f, bestY + template.height / 2f)
+            if (candidates.isEmpty()) return null
+            candidates.sortBy { it.first }
+            val best = candidates.first()
+            val second = candidates.firstOrNull {
+                abs(it.second - best.second) > template.width / 2 ||
+                    abs(it.third - best.third) > template.height / 2
+            } ?: return null
+            if (best.first > 0.075 || second.first - best.first < 0.012) return null
+            return Pair(best.second + template.width / 2f, best.third + template.height / 2f)
         } finally { sample.recycle() }
     }
 
