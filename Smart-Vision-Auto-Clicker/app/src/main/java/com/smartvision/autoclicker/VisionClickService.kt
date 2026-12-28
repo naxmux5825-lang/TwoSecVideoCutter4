@@ -7,9 +7,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import java.util.Locale
 
 /**
- * Conservative first-stage matcher for accessibility-exposed UI labels.
- * It does not perform pixel/image recognition. A click is attempted only for
- * an exact text/content-description match in the selected app scope.
+ * Conservative accessibility-label matcher. This is not pixel/image recognition.
+ * It refuses to click when more than one exact matching label is visible.
  */
 class VisionClickService : AccessibilityService() {
     private var lastClickAt = 0L
@@ -27,27 +26,29 @@ class VisionClickService : AccessibilityService() {
         if (singleApp && (selectedPackage.isEmpty() || currentPackage != selectedPackage)) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastClickAt < 1200L) return
-        val match = findExactMatch(root, target) ?: return
-        val clickable = findClickableAncestor(match) ?: return
-        if (clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            lastClickAt = now
-        }
+
+        val matches = findExactMatches(root, target, limit = 2)
+        // Fail closed: repeated labels can refer to different controls.
+        if (matches.size != 1) return
+        val clickable = findClickableAncestor(matches.single()) ?: return
+        if (clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) lastClickAt = now
     }
 
-    private fun findExactMatch(root: AccessibilityNodeInfo, target: String): AccessibilityNodeInfo? {
+    private fun findExactMatches(root: AccessibilityNodeInfo, target: String, limit: Int): List<AccessibilityNodeInfo> {
         val wanted = target.lowercase(Locale.ROOT)
+        val found = mutableListOf<AccessibilityNodeInfo>()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var visited = 0
-        while (queue.isNotEmpty() && visited < 500) {
+        while (queue.isNotEmpty() && visited < 500 && found.size < limit) {
             val node = queue.removeFirst()
             visited++
             val label = node.text?.toString()?.trim()?.lowercase(Locale.ROOT)
             val description = node.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT)
-            if (label == wanted || description == wanted) return node
+            if (label == wanted || description == wanted) found.add(node)
             for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
         }
-        return null
+        return found
     }
 
     private fun findClickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
