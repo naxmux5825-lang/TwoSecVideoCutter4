@@ -140,6 +140,8 @@ class VisionClickService : AccessibilityService() {
     }
 
     private fun captureTemplate(xNorm: Float, yNorm: Float, targetPackage: String) {
+        // Never keep an older target if this capture fails.
+        templateFile.delete()
         takeScreenshotOnce { bitmap ->
             if (bitmap == null) {
                 getSharedPreferences("smart_vision", MODE_PRIVATE).edit().putBoolean("visual_capture_pending", false).apply()
@@ -220,14 +222,14 @@ class VisionClickService : AccessibilityService() {
 
     /** Search with sparse RGB samples; compare the best location with the best separate location. */
     private fun findVisualMatch(screen: Bitmap, template: Bitmap): Pair<Float, Float>? {
-        val size = 24
+        val size = 16
         val sample = Bitmap.createScaledBitmap(template, size, size, true)
         try {
             val maxX = screen.width - template.width
             val maxY = screen.height - template.height
             if (maxX <= 0 || maxY <= 0) return null
             val candidates = ArrayList<Triple<Double, Int, Int>>()
-            val step = 6
+            val step = 8
             for (y in 0..maxY step step) {
                 for (x in 0..maxX step step) {
                     var error = 0L
@@ -239,7 +241,7 @@ class VisionClickService : AccessibilityService() {
                                 abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b))
                         }
                     }
-                    val score = error.toDouble() / (12 * 12 * 3 * 255)
+                    val score = error.toDouble() / (8 * 8 * 3 * 255)
                     candidates.add(Triple(score, x, y))
                 }
             }
