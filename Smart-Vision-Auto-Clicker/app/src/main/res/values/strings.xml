@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Smart Vision Auto Clicker</string>
+    <string name="accessibility_description">Performs user-authorized visual automation only for targets explicitly taught by the user.</string>
+</resources>
