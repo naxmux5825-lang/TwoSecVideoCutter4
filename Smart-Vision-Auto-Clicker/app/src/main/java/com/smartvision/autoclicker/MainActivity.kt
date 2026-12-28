@@ -21,7 +21,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28,36,28,28) }
         root.addView(TextView(this).apply { text="Smart Vision Auto Clicker"; textSize=24f })
-        root.addView(TextView(this).apply { text="টার্গেটের লেখা লিখুন অথবা Teach Location দিয়ে স্ক্রিনে একটি জায়গা শেখান।"; textSize=15f; setPadding(0,12,0,12) })
+        root.addView(TextView(this).apply { text="লেখা দিয়ে টার্গেট খুঁজুন, অথবা Teach Visual Target দিয়ে ছবি শিখিয়ে নড়লেও শনাক্ত করুন।"; textSize=15f; setPadding(0,12,0,12) })
         target = EditText(this).apply { hint="টার্গেটের সঠিক লেখা (যেমন Continue)"; setSingleLine(true); setText(prefs.getString("target_text","")) }
         root.addView(target, match())
         root.addView(TextView(this).apply { text="Single App Mode-এর অ্যাপ নির্বাচন করুন"; setPadding(0,12,0,4) })
@@ -51,10 +51,10 @@ class MainActivity : Activity() {
             }
         },match())
         root.addView(Button(this).apply {
-            text="Teach Location (স্ক্রিনে ট্যাপ করুন)"
+            text="Teach Visual Target (টার্গেটের মাঝখানে ট্যাপ করুন)"
             setOnClickListener {
                 prefs.edit().putBoolean("teach_pending",true).apply()
-                toast("এখন টার্গেট অ্যাপ খুলুন, তারপর যে জায়গাটি শেখাতে চান সেখানে একবার ট্যাপ করুন।")
+                toast("টার্গেট অ্যাপ খুলুন, তারপর টার্গেটের মাঝখানে একবার ট্যাপ করুন। ছবি সংরক্ষণ হবে।")
                 refresh()
             }
         },match())
@@ -68,7 +68,7 @@ class MainActivity : Activity() {
         status=TextView(this).apply { textSize=14f; setPadding(0,18,0,0) }
         root.addView(status)
         root.addView(TextView(this).apply {
-            text="সতর্কতা: Teach Location আপাতত শুধু স্থানটি সংরক্ষণ করে; এটি এখনো স্বয়ংক্রিয় ক্লিক চালায় না। স্ক্রিন/লেআউট বদলালে শেখানো স্থানও সরে যেতে পারে। B-এর ছবি-মিল যাচাই তৈরি না হওয়া পর্যন্ত ভুল জায়গায় ক্লিক এড়াতে এই স্থান দিয়ে অটো-ক্লিক বন্ধ রাখা হয়েছে।"
+            text="ভিজ্যুয়াল মোডে শেখানো অ্যাপের স্ক্রিনে মিল পাওয়া গেলে তবেই ক্লিক হবে। দৃশ্যমানতা, অ্যানিমেশন, স্কেল বা রঙ বদলালে মিল নাও পেতে পারে। মিল দুর্বল বা একাধিক হলে ক্লিক করবে না। প্রথমে নিরাপদ, সংবেদনশীল নয় এমন স্ক্রিনে পরীক্ষা করুন।"
             textSize=13f; setPadding(0,18,0,0)
         })
         setContentView(ScrollView(this).apply { addView(root) })
@@ -84,7 +84,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         val running=prefs.getBoolean("running",false); val paused=prefs.getBoolean("paused",false)
         val hasPoint=prefs.contains("teach_x") && prefs.contains("teach_y")
-        val pointText=if(hasPoint) "সংরক্ষিত ("+prefs.getString("teach_package","অজানা অ্যাপ")+")" else "নেই"
+        val pointText=if(prefs.getBoolean("visual_capture_pending",false)) "ছবির নমুনা তৈরি হচ্ছে" else if(hasPoint && prefs.getString("teach_package","").orEmpty().isNotBlank()) "ছবি শেখানো: "+prefs.getString("teach_package","") else "নেই"
         status.text="অবস্থা: "+when { running->"চালু"; paused->"Pause"; else->"বন্ধ" }+
             "\nসংরক্ষিত টেক্সট: "+(prefs.getString("target_text","").takeUnless { it.isNullOrBlank() } ?: "নেই")+
             "\nশেখানো স্থান: "+pointText+
