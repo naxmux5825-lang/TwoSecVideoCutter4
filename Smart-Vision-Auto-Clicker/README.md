@@ -1,22 +1,28 @@
 # Smart Vision Auto Clicker
 
-Android starter project for a user-taught visual click assistant.
+Android project with a conservative first-stage accessibility-label click matcher.
 
-## Planned modes
-- Single App: limit automation to a selected package.
-- All Apps: operate across apps where Android permits Accessibility and screen-capture access.
-- Point learning: record a user-selected target location/region.
-- Image learning: save a visual template and look for it on screen.
-- Persistent targets, confidence threshold, and Start/Pause/Stop controls.
+## Current first-stage features
+- Save one exact UI label as the target.
+- All Apps Mode or Single App Mode (package name required for the latter).
+- Start, Pause, Resume, and Stop controls.
+- Target settings persist locally on the device.
+- Clicks are attempted only when an accessibility node's text or content description exactly matches the saved label and a clickable enabled ancestor exists.
+- A 1.2-second click throttle and a 500-node scan cap reduce repeated actions.
+
+## Not implemented yet
+- Pixel/image template recognition.
+- User-taught visual region or point tracking when a target moves.
+- Automatic app picker and screenshot-based visual matching.
 
 ## Safety and platform limits
-This is a starter implementation, not a finished APK. Android requires explicit user approval for Accessibility and screen capture. Screen capture can be interrupted by Android, app changes, secure windows, battery management, or device restarts. No app can guarantee zero false positives or uninterrupted operation forever. The implementation must fail closed: do not click when the target is ambiguous or the screen cannot be verified.
+Android requires the user to explicitly enable the Accessibility service. Some apps do not expose their controls to Accessibility, and secure windows may hide content. Android may stop background services. Exact label matching can still click an unintended control if different screens use the same label; test carefully and stop automation before sensitive actions. No app can guarantee zero false positives or uninterrupted operation forever.
 
 ## Build
-Open this folder in Android Studio (or import the project root) with Android Gradle Plugin 8.7.3 and JDK 17. Build the debug APK using:
+Use JDK 17 and Android Gradle Plugin 8.7.3. From this directory run:
 
 ```bash
 gradle :app:assembleDebug
 ```
 
-The current starter includes the app shell and Accessibility service declaration. Visual template capture/matching and the teaching overlay are next implementation steps; they are not yet complete.
+The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`.
